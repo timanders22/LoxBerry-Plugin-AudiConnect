@@ -284,7 +284,7 @@ dienst_pid() {
 #     abgebrochene Installation darf den Dienst nicht fuer immer stilllegen.
 #   ohne lesbare Uhr faellt die Pruefung GESCHLOSSEN aus (die Marke gilt):
 #     ein Schutz, der seine Entscheidungsgrundlage verliert, laesst nicht
-#     durch (CLAUDE.md Punkt 4).
+#     durch (Hausregeln Punkt 4).
 upgrade_laeuft() {
     [ -f "$MARKE" ] || return 1
     JETZT=$(date +%s 2>/dev/null)

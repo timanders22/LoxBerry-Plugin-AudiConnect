@@ -695,7 +695,7 @@ if ($au_post && isset($_POST['dienst'])) {
      * meldet das mit Rueckgabewert 0. Ohne diesen Zweig stuende auf der
      * Seite "Dienst gestartet:" und darunter die Zeile, dass gerade eine
      * Aktualisierung laeuft: eine Erfolgsmeldung fuer etwas, das nicht
-     * geschehen ist (CLAUDE.md Punkt 2). Anhalten bleibt erlaubt - wer den
+     * geschehen ist (Hausregeln Punkt 2). Anhalten bleibt erlaubt - wer den
      * Dienst waehrend einer Installation anhalten will, darf das. */
     $au_zg_jetzt = au_zugang();
     $au_marke_jetzt = au_marke();
@@ -1200,8 +1200,8 @@ if ($au_rahmen) {
 <b><?= au_e(!empty($au_fz['modell']) ? $au_fz['modell'] : au_t('ALLG.OHNE_NAMEN')) ?></b>
 (<?= au_e(au_t('ALLG.FAHRZEUG')) ?> <?= au_e($au_nr) ?>)
 &middot; <?= au_e(au_t('ALLG.SOC')) ?> <b><?= !isset($au_fz['soc']) || $au_fz['soc'] === null ? '&ndash;' : au_e($au_fz['soc']) . ' %' ?></b>
-&middot; <?= au_e(au_t('ALLG.REICHWEITE')) ?> <?= !isset($au_fz['reichweite_km']) || $au_fz['reichweite_km'] === null ? '&ndash;' : au_e($au_fz['reichweite_km']) . ' km' ?>
-&middot; <?= au_e(au_t('ALLG.KM')) ?> <?= !isset($au_fz['kilometerstand']) || $au_fz['kilometerstand'] === null ? '&ndash;' : au_e($au_fz['kilometerstand']) . ' km' ?>
+&middot; <?= au_e(au_t('ALLG.REICHWEITE')) ?> <?= !isset($au_fz['reichweite_km']) || $au_fz['reichweite_km'] === null ? '&ndash;' : au_e($au_fz['reichweite_km']) . ' km' ?>&#32;
+&middot; <?= au_e(au_t('ALLG.KM')) ?> <?= !isset($au_fz['kilometerstand']) || $au_fz['kilometerstand'] === null ? '&ndash;' : au_e($au_fz['kilometerstand']) . ' km' ?>&#32;
 &middot; <?= au_e(au_t('ALLG.VERRIEGELT')) ?>
 <?php if (!isset($au_fz['verriegelt']) || $au_fz['verriegelt'] === null) { ?>&ndash;<?php
       } elseif ($au_fz['verriegelt']) { ?><span class="sm-an"><?= au_e(au_t('ALLG.JA')) ?></span><?php

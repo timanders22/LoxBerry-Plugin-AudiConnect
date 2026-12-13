@@ -67,7 +67,7 @@ function au_pruefungen($oberflaeche = array())
     }
 
     /* Die Marke "Aktualisierung laeuft". Zu jeder Regel gehoert das
-     * Werkzeug, das sie findet (CLAUDE.md Punkt 6) - hier ist es diese
+     * Werkzeug, das sie findet (Hausregeln Punkt 6) - hier ist es diese
      * Zeile. Drei Ausgaenge, nicht zwei:
      *   keine Marke               grauer Punkt, Hinweis
      *   Marke gilt                grauer Punkt: es laeuft gerade eine

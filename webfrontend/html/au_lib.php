@@ -715,7 +715,7 @@ function au_zweitschrift_ziehen($quelle, $ziel, array $neu)
         }
         return false;
     }
-    // Gleiche Rechte wie das Original (Hausstandard, CLAUDE.md Punkt 9): seit
+    // Gleiche Rechte wie das Original (Hausstandard, Hausregeln Punkt 9): seit
     // C3 0600, und seit C4 stehen sie fest, bevor der Inhalt hineingeht.
     // Bis 0.9.21: copy() mit der umask, danach chmod 0644.
     return au_datei_schreiben($ziel, @file_get_contents($quelle), 0600);
