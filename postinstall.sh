@@ -261,7 +261,7 @@ if [ "$UPGRADE" = 1 ] && [ -d "$RETTUNG" ]; then
     ANGEKOMMEN=0
     # ladung_mitschrift.json: offene Ladekosten-Mitschrift (Nachtrag 29.10.2026), wie in preupgrade.sh.
     # pin_sperre.json, anmeldesperre.json, ansage_sperre.json: Nachtrag 3 (29.10.2026), wie in preupgrade.sh.
-    for f in merker.json token.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json \
+    for f in merker.json token.json anmeldung.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json \
              ansage_sperre.json; do
         if [ -f "$RETTUNG/$f" ]; then
             ERWARTET=1
@@ -296,6 +296,7 @@ if [ "$UPGRADE" = 1 ] && [ -d "$RETTUNG" ]; then
     fi
 fi
 chmod 600 "$PDATA/token.json" 2>/dev/null || true
+chmod 600 "$PDATA/anmeldung.json" 2>/dev/null || true
 
 # ---------- Python suchen ----------
 PY=""
@@ -413,6 +414,9 @@ if ! "$VENV/bin/python3" -c 'import carconnectivity_connectors.audi.connector' 2
 fi
 IST=$("$VENV/bin/python3" -c 'import importlib.metadata as m; print(m.version("carconnectivity"), m.version("carconnectivity-connector-audi"))' 2>/dev/null || echo "unbekannt")
 echo "<OK> carconnectivity geladen, Fassungen: $IST"
+if ! PASST=$("$VENV/bin/python3" -B "$PBIN/au_anmeldung.py" passt 2>/dev/null); then
+    echo "<WARNING> Die Anmeldung bei myAudi passt nicht zum installierten Connector: ${PASST##*ZUSATZ=}"
+fi
 
 # ---------- Rechte ----------
 # JEDER Rueckgabewert wird geprueft - das verspricht der Kopf dieser Datei,
@@ -421,6 +425,7 @@ echo "<OK> carconnectivity geladen, Fassungen: $IST"
 # unmittelbar danach "<OK> Installation abgeschlossen." Fehlt der Benutzer
 # loxberry, kann der Dienst spaeter weder Protokoll noch Daten schreiben.
 chmod 755 "$PBIN/audi.py" 2>/dev/null || echo "<INFO> chmod auf audi.py nicht moeglich."
+chmod 755 "$PBIN/au_anmeldung.py" 2>/dev/null || echo "<INFO> chmod auf au_anmeldung.py nicht moeglich."
 chmod 755 "$PBIN/dienst.sh" 2>/dev/null || echo "<INFO> chmod auf dienst.sh nicht moeglich."
 if ! chown -R loxberry:loxberry "$PBIN" "$PDATA" "$PLOG" "$PCONFIG" 2>/dev/null; then
     echo "<FAIL> Die Dateien liessen sich nicht dem Benutzer loxberry zuordnen."
@@ -431,6 +436,7 @@ fi
 chmod 600 "$PCONFIG/zugang.json" || echo "<INFO> chmod 600 auf zugang.json nicht moeglich."
 chmod 600 "$PCONFIG/audi.json" || echo "<INFO> chmod 600 auf audi.json nicht moeglich."
 chmod 600 "$PDATA/token.json" 2>/dev/null || true
+chmod 600 "$PDATA/anmeldung.json" 2>/dev/null || true
 
 # ---------- Dienst wieder starten, wenn er vor dem Upgrade lief ----------
 #
@@ -495,25 +501,19 @@ if [ "$UPGRADE" = 1 ] && [ -f "$MERKER" ]; then
     fi
 fi
 
-# ---------- Abschluss: Erstanleitung nur ohne Zugangsdaten ----------
+# ---------- Abschluss: Erstanleitung nur ohne Anmeldung ----------
 # Dieses Skript laeuft auch bei jedem Upgrade (postupgrade.sh ruft es auf).
-# Bis 0.9.20 stand die Aufforderung, die Zugangsdaten einzutragen, deshalb
-# auch nach jedem gelungenen Upgrade da, obwohl sie eben zurueckgespielt
-# waren (gemessen 24.09.2026 in WSL, Pruefung-AudiConnect-0.9.21, Fall b).
-# Entschieden wird nach dem INHALT, nicht nach der Upgrade-Marke: traegt()
-# auf zugang.json mit denselben Schluesseln, mit denen oben die Zweitschrift
-# beurteilt wird (email passwort spin). Fehlen sie nach einem Upgrade, ist
-# die Rueckholung gescheitert, und die Anleitung ist richtig. Ohne perl
-# meldet traegt() "leer" - dann lieber die Anleitung einmal zu viel.
+# Entschieden wird nach dem Inhalt von anmeldung.json, nicht nach der Upgrade-Marke.
 #
 # Kein Satz zum Dienst hier: postupgrade.sh ruft dieses Skript ein zweites
 # Mal, dann ist der Merker schon fort - ob der Dienst laeuft, meldet der
 # erste Lauf weiter oben.
-if traegt "$PCONFIG/zugang.json" email passwort spin; then
+if grep -q '"refresh_token": *"[^"]' "$PDATA/anmeldung.json" 2>/dev/null; then
     echo "<OK> Aktualisierung abgeschlossen, Einstellungen uebernommen."
 else
     echo "<OK> Installation abgeschlossen."
-    echo "<INFO> Bitte die Plugin-Oberflaeche oeffnen, die Zugangsdaten des myAudi-Kontos"
-    echo "<INFO> eintragen und den Dienst im Reiter Einstellungen starten."
+    echo "<INFO> Die Anmeldung bei myAudi fehlt: bitte in der Plugin-Oberflaeche, Reiter"
+    echo "<INFO> Einstellungen, einmal im Browser anmelden und danach den Dienst starten."
+    echo "<INFO> E-Mail und Passwort allein nimmt Audi nicht mehr an."
 fi
 exit 0

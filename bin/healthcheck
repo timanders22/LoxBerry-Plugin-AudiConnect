@@ -12,7 +12,9 @@
  * Form von Renault NG 2.1.20: das Urteil steht in au_gesund_urteil() der Bibliothek, die Fakten sammelt
  * au_gesund_fakten() - NUR LESEND: kein Netz, kein Broker, keine Anmeldung beim Hersteller, kein Protokoll,
  * keine Datei. Geurteilt wird ueber das ALTER, nie ueber einen einzelnen Abruf (Regeln/04 :809):
- *   - Zugangsdaten leer -> 6 "nicht eingerichtet" (eine Neuinstallation ist kein Fehler);
+ *   - keine Anmeldung bei myAudi -> 6 "nicht eingerichtet" (eine Neuinstallation ist kein Fehler), mit
+ *     gespeicherter E-Mail und Passwort -> 4 (Bestandsanlage, einmal im Browser anmelden);
+ *   - Anmeldung abgelaufen oder widerrufen -> 3;
  *   - Dienst bewusst angehalten (kein Sollmerker, kein Prozess) -> 6;
  *   - Dienst soll laufen, es laeuft keiner -> 3 ("laeuft" = ein Prozess, dessen /proc/<pid>/cmdline das Skript
  *     des Plugins ist; die PID-Datei allein genuegt nicht);

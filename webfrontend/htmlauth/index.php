@@ -394,10 +394,7 @@ if ($au_post && isset($_POST['speichern'])) {
      * Zugangsdaten standen trotzdem schon in der Datei. Jetzt wird zuerst
      * alles geprueft und erst danach geschrieben.
      *
-     * Ein leer zurueckgegebenes Passwortfeld loescht nichts - sonst stuende
-     * irgendwann ein leeres Passwort in der Datei, ohne dass es jemand merkt.
-     * Fuer die E-Mail gilt: ein leeres Feld wird als "nicht aendern" gelesen,
-     * nicht als "Konto loeschen". Zum Loeschen gibt es den eigenen Knopf. */
+     * Ein leer zurueckgegebenes Passwortfeld loescht nichts. */
     // isset(): unter PHP 8.4 gibt ein fehlendes Feld sonst
     // "Warning: Undefined array key" aus - und zwar VOR lbheader().
     // Die Maske in Zeile 19 deckt das seit PHP 8 nicht mehr ab.
@@ -412,26 +409,15 @@ if ($au_post && isset($_POST['speichern'])) {
         $au_fehler[] = au_t('EINST.FEHLER_EMAIL');
         au_bean('email');     // X-2
     }
-    /* Nr. 16/19 (B-Nachzug 01.10.2026): ein leer abgeschicktes E-Mail-Feld
-     * behielt still das gespeicherte Konto - mit gruener Meldung. Das Feld
-     * zeigt die gespeicherte E-Mail an; leer wird es nur, wenn jemand sie
-     * loescht. Jetzt eine Beanstandung, und nichts wird gespeichert. Zum
-     * Entfernen der Zugangsdaten gibt es den eigenen Knopf. Passwort und
-     * S-PIN sind Geheimnisfelder: dort bleibt "leer = unveraendert". */
-    if ($au_email === '' && $au_zg_vorher['email'] !== '') {
-        $au_fehler[] = au_t('EINST.FEHLER_EMAIL_LEER');
-        au_bean('email');
-    }
+    /* Das Feld zeigt die gespeicherte E-Mail an; leer wird es nur, wenn jemand sie loescht. Gebraucht
+     * wird sie nicht mehr, also geht sie samt Passwort, und die Seite sagt es. */
+    $au_konto_weg = isset($_POST['email']) && $au_email === '' && $au_zg_vorher['email'] !== '';
     if ($au_spin_neu !== '' && !preg_match('/^[0-9]{4}$/', $au_spin_neu)) {
         // Ist die FORM eines Geheimnisses erkennbar falsch, wird beim Speichern
         // abgewiesen, statt den Benutzer in eine Fehlermeldung des Anbieters
         // laufen zu lassen.
         $au_fehler[] = au_t('EINST.FEHLER_SPIN');
         au_bean('spin');     // X-2 (der Wert reist nie mit)
-    }
-    if ($au_pw !== '' && $au_email === '' && $au_zg_vorher['email'] === '') {
-        $au_fehler[] = au_t('EINST.WARN_PW_OHNE_KONTO');
-        au_bean('email');     // X-2: es fehlt das Konto
     }
 
     /* Nr. 36 b (Stufe 2, seit 0.9.25): Sprachausgabe und Anlaesse. Jede Beanstandung verhindert
@@ -456,10 +442,13 @@ if ($au_post && isset($_POST['speichern'])) {
     }
 
     if (!$au_fehler) {
-        if (!au_zugang_speichern($au_email !== '' ? $au_email : null, $au_pw, $au_spin_neu)) {
+        if ($au_konto_weg && !au_zugang_konto_leeren()) {
+            $au_fehler[] = au_t('EINST.FEHLER_ZUGANG_SPEICHERN');
+        } elseif (!au_zugang_speichern($au_email !== '' ? $au_email : null, $au_pw, $au_spin_neu)) {
             $au_fehler[] = au_t('EINST.FEHLER_ZUGANG_SPEICHERN');
         } elseif (au_config_speichern($au_cfg)) {
             $au_meldungen[] = au_t('EINST.GESPEICHERT');
+            if ($au_konto_weg) { $au_hinweise[] = au_e(au_t('EINST.KONTO_ENTFERNT')); }
             foreach ($au_thinw as $au_th) { $au_hinweise[] = $au_th['text']; }     // Welle Mehrfach-Ziele: erst nach dem Speichern
         } else {
             $au_fehler[] = sprintf(au_t('EINST.FEHLER_SPEICHERN'), $au_p['config']);
@@ -697,13 +686,12 @@ if ($au_post && isset($_POST['dienst'])) {
      * Aktualisierung laeuft: eine Erfolgsmeldung fuer etwas, das nicht
      * geschehen ist (Hausregeln Punkt 2). Anhalten bleibt erlaubt - wer den
      * Dienst waehrend einer Installation anhalten will, darf das. */
-    $au_zg_jetzt = au_zugang();
     $au_marke_jetzt = au_marke();
     if (in_array($au_befehl, array('start', 'restart'), true)
         && $au_marke_jetzt !== null && $au_marke_jetzt['gilt']) {
         $au_hinweise[] = au_e(au_t('EINST.DIENST_UPGRADE_LAEUFT'));
     } elseif (in_array($au_befehl, array('start', 'restart'), true)
-        && ($au_zg_jetzt['email'] === '' || $au_zg_jetzt['laenge'] === 0)) {
+        && !au_zugang_da()) {
         $au_stoerungen[] = au_e(au_t('EINST.DIENST_OHNE_ZUGANG'));
     } else {
         list($au_ok, $au_ausgabe) = au_dienst($au_befehl);
@@ -718,10 +706,40 @@ if ($au_post && isset($_POST['dienst'])) {
     $au_tab = 'tab-settings';
 }
 
-/* ---------------- Anmeldemarken verwerfen ----------------
- * Die Bibliothek legt ihre Anmeldemarken in token.json ab und meldet sich
- * damit an, statt jedes Mal das Passwort zu senden. Sind sie verdorben -
- * etwa nach einem Passwortwechsel -, hilft nur Wegwerfen. */
+/* ---------------- Bei myAudi anmelden ---------------- */
+if ($au_post && isset($_POST['anmeldung_beginnen'])) {
+    list($au_erg, $au_zus) = au_anmeldung_aufruf('link');
+    if ($au_erg === 'ok') {
+        $au_meldungen[] = au_t('EINST.ANM_BEGONNEN');
+    } else {
+        $au_stoerungen[] = au_anmeldung_text($au_erg, $au_zus);
+    }
+    $au_tab = 'tab-settings';
+}
+if ($au_post && isset($_POST['anmeldung_abschliessen'])) {
+    $au_adr = (isset($_POST['anmelde_adresse']) && is_string($_POST['anmelde_adresse'])
+               && strlen($_POST['anmelde_adresse']) <= 8000) ? $_POST['anmelde_adresse'] : '';
+    list($au_erg, $au_zus) = au_anmeldung_aufruf('tausch', $au_adr);
+    au_log('Anmeldung bei myAudi: ' . ($au_erg === 'ok' ? 'gelungen.' : trim($au_erg . ' ' . $au_zus)));
+    if ($au_erg === 'ok') {
+        $au_meldungen[] = au_t('EINST.ANM_GELUNGEN');
+        if (au_dienst_pid() > 0) {
+            list($au_ok, $au_ausgabe) = au_dienst('restart');
+            if ($au_ok) {
+                $au_meldungen[] = au_t('EINST.ANM_DIENST_NEU');
+            } else {
+                $au_stoerungen[] = nl2br(au_e($au_ausgabe));
+            }
+        } else {
+            $au_hinweise[] = au_t('EINST.ANM_DIENST_AUS');
+        }
+    } else {
+        $au_stoerungen[] = au_anmeldung_text($au_erg, $au_zus);
+    }
+    $au_tab = 'tab-settings';
+}
+
+/* ---------------- Zugangstoken verwerfen ---------------- */
 if ($au_post && isset($_POST['sitzung_verwerfen'])) {
     $au_datei = $au_p['datadir'] . '/token.json';
     if (is_file($au_datei) && @unlink($au_datei)) {
@@ -745,9 +763,9 @@ if ($au_post && isset($_POST['zugang_loeschen'])) {
         $au_stoerungen[] = au_e(au_t('EINST.ZUGANG_LOESCHEN_HAKEN'));
     } elseif (au_datei_schreiben($au_p['zugang'], json_encode(array(
             'email' => '', 'passwort' => '', 'spin' => '')), 0600)) {
-        $au_marken = $au_p['datadir'] . '/token.json';
-        if (is_file($au_marken) && !@unlink($au_marken)) {
-            $au_stoerungen[] = au_e(sprintf(au_t('EINST.ZUGANG_MARKEN_BLEIBEN'), $au_marken));
+        $au_bleibt = au_anmeldung_loeschen();
+        if ($au_bleibt) {
+            $au_stoerungen[] = au_e(sprintf(au_t('EINST.ZUGANG_MARKEN_BLEIBEN'), implode(', ', $au_bleibt)));
         }
         $au_meldungen[] = au_t('EINST.ZUGANG_GELOESCHT');
     } else {
@@ -907,6 +925,13 @@ if ($au_post && isset($_POST['au_zurueck'])) {
                 && !au_zugang_speichern($zg['email'] !== '' ? $zg['email'] : null, $zg['passwort'], $zg['spin'])) {
                 $au_fehler[] = au_t('EINST.FEHLER_ZUGANG_SPEICHERN');
             }
+            if ($zg !== null && $zg['anmeldung'] !== ''
+                && !au_anmeldung_uebernehmen($zg['anmeldung'], $zg['anmeldung_kennung'])) {
+                $au_fehler[] = au_t('EINST.ANM_E_SCHREIBEN');
+            }
+            if (!au_zugang_da()) {
+                $h[] = au_t('EINST.SICH_OHNE_ANMELDUNG');
+            }
             /* Nr. 36 b: eine Sicherung von 0.9.24 oder frueher kennt die Sprachausgabe nicht - deren
              * Einstellungen bleiben, und die Seite sagt es. */
             if (in_array('tts', $r['fehlt_behalten'], true)) {
@@ -969,6 +994,8 @@ $au_token = au_token('lesen');
 $au_stoken = au_token('schalten');
 $au_ftoken = au_formtoken($au_cfg);
 $au_zg = au_zugang();
+$au_anm = au_anmeldung();
+$au_vorgang = au_anmeldung_vorgang();
 $au_fahrzeuge = au_fahrzeuge();
 $au_zustand = au_zustand();
 $au_alter = au_alter();
@@ -1263,6 +1290,40 @@ if ($au_rahmen) {
 <div class="sm-fehler"><?= au_t('EINST.PYTHON_ZU_ALT') ?></div>
 <?php } ?>
 
+<h2><?= au_e(au_t('EINST.H_ANMELDUNG')) ?></h2>
+<?php if ($au_anm['da'] && !$au_anm['abgelehnt']) { ?>
+<div class="sm-hinweis"><?= sprintf(au_t('EINST.ANM_DA'), date('d.m.Y H:i', $au_anm['seit'])) ?></div>
+<?php } elseif ($au_anm['da']) { ?>
+<div class="sm-fehler"><?= sprintf(au_t('EINST.ANM_ABGELEHNT'), date('d.m.Y H:i', $au_anm['abgelehnt'])) ?></div>
+<?php } elseif ($au_zg['email'] !== '' && $au_zg['laenge'] > 0) { ?>
+<div class="sm-fehler"><?= au_t('EINST.ANM_FEHLT_ALT') ?></div>
+<?php } else { ?>
+<div class="sm-warnung"><?= au_t('EINST.ANM_FEHLT') ?></div>
+<?php } ?>
+<div class="sm-step"><?= au_t('EINST.ANM_SCHRITTE') ?></div>
+<div class="sm-knopfreihe">
+  <form action="index.php" method="post">
+    <?php au_formfelder('tab-settings', $au_ftoken); ?>
+    <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="anmeldung_beginnen" value="1"><?= au_e(au_t('EINST.K_ANM_BEGINNEN')) ?></button>
+  </form>
+<?php if ($au_vorgang !== null) { ?>
+  <a data-role="none" class="sm-btn sm-b-lesen" href="<?= au_e($au_vorgang[0]) ?>" target="_blank" rel="noopener noreferrer"><?= au_e(au_t('EINST.K_ANM_LINK')) ?></a>
+<?php } ?>
+</div>
+<?php if ($au_vorgang !== null) { ?>
+<form action="index.php" method="post" autocomplete="off">
+  <?php au_formfelder('tab-settings', $au_ftoken); ?>
+  <div class="sm-feld">
+    <label for="anmelde_adresse"><?= au_e(au_t('EINST.L_ANM_ADRESSE')) ?></label>
+    <input data-role="none" type="text" id="anmelde_adresse" name="anmelde_adresse" value="" autocomplete="off" spellcheck="false" placeholder="http://localhost:8080/myaudi-callback?code=...&amp;state=...">
+    <div class="sm-hilfe"><?= sprintf(au_t('EINST.H_ANM_ADRESSE'), max(1, (int) ceil($au_vorgang[1] / 60))) ?></div>
+  </div>
+  <div class="sm-knopfreihe">
+    <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="anmeldung_abschliessen" value="1"><?= au_e(au_t('EINST.K_ANM_ABSCHLIESSEN')) ?></button>
+  </div>
+</form>
+<?php } ?>
+
 <h2><?= au_e(au_t('EINST.H_DIENST')) ?></h2>
 <p class="sm-hilfe"><?= au_t('EINST.DIENST_ERKLAERUNG') ?></p>
 <div class="sm-knopfreihe">
@@ -1289,7 +1350,7 @@ if ($au_rahmen) {
 <?php au_formfelder('tab-settings', $au_ftoken); ?>
 
 <h2><?= au_e(au_t('EINST.H_KONTO')) ?></h2>
-<div class="sm-warnung"><?= au_t('EINST.KONTO_ERKLAERUNG') ?></div>
+<div class="sm-hinweis"><?= au_t('EINST.KONTO_ERKLAERUNG') ?></div>
 <div class="sm-feld">
   <label for="email"><?= au_e(au_t('EINST.L_EMAIL')) ?></label>
   <input data-role="none" type="text" id="email" name="email" value="<?= au_e(au_ein_w('email', $au_zg['email'])) ?>"<?= au_ein_m('email') ?> placeholder="name@example.com">

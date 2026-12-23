@@ -379,6 +379,8 @@ chmod 600 "$BASE/config/plugins/$PFOLDER.backup.audi.json" 2>/dev/null || true
 #   verlauf/        Tagesdateien und ladungen.csv - das Einzige, was sich
 #                   nicht nachbeschaffen laesst (bis zu 90 Tage Messreihen)
 #   merker.json     angefangener Ladevorgang, letzter Verbrauch
+#   anmeldung.json  Refresh-Token der Anmeldung bei myAudi; ohne es ist eine
+#                   neue Anmeldung im Browser noetig
 #   token.json      Anmeldemarken der Bibliothek; ohne sie ist eine neue
 #                   Anmeldung noetig, und die kann bei Konten mit
 #                   Zwei-Faktor-Bestaetigung nicht von selbst gelingen
@@ -410,11 +412,12 @@ if [ -d "$PDATA" ]; then
     rm -rf "${RETTUNG:?}"
 fi
 if [ -d "$PDATA" ] && { [ -f "$PDATA/merker.json" ] || [ -f "$PDATA/token.json" ] \
+                        || [ -f "$PDATA/anmeldung.json" ] \
                         || [ -d "$PDATA/verlauf" ] || [ -f "$PDATA/ladung_mitschrift.json" ] \
                         || [ -f "$PDATA/pin_sperre.json" ] || [ -f "$PDATA/anmeldesperre.json" ] \
                         || [ -f "$PDATA/ansage_sperre.json" ]; }; then
     if mkdir -p "$RETTUNG"; then
-        for f in merker.json token.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json \
+        for f in merker.json token.json anmeldung.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json \
                  ansage_sperre.json; do
             if [ -f "$PDATA/$f" ]; then
                 if zs_hinlegen "$PDATA/$f" "$RETTUNG/$f"; then
@@ -435,6 +438,7 @@ if [ -d "$PDATA" ] && { [ -f "$PDATA/merker.json" ] || [ -f "$PDATA/token.json" 
         fi
         chmod 700 "$RETTUNG" 2>/dev/null || true
         chmod 600 "$RETTUNG/token.json" 2>/dev/null || true
+        chmod 600 "$RETTUNG/anmeldung.json" 2>/dev/null || true
     else
         echo "<FAIL> $RETTUNG liess sich nicht anlegen."
         FEHLER=1

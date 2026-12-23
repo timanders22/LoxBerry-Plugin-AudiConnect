@@ -319,30 +319,10 @@ lebenszeichen_veraltet() {
     [ "$LZ_ALTER" -gt "$LZ_GRENZE" ]
 }
 
-# Stehen E-Mail UND Passwort in der Zugangsdatei? NEU IN 0.9.15.
-#
-# Bis 0.9.14 fragte starten() nur, ob die Datei EXISTIERT. postinstall.sh
-# legt sie aber bei jeder Neuinstallation als "{}" an - die Pruefung war
-# damit immer erfuellt. Am Geraet gemessen (11.09.2026, 0.9.14,
-# Neuinstallation ohne Zugangsdaten, einmal "Dienst starten" gedrueckt):
-# der Sollmerker blieb liegen, audi.py brach jedes Mal mit "Zugangsdaten
-# fehlen" ab, und der Waechter startete es zwischen 01:40 und 09:03 genau
-# 444 Mal neu - 889 Protokollzeilen, auf den Tag gerechnet rund 2.880.
-# Regeln/03 verlangt: der Sollmerker wird erst nach erfolgreicher Pruefung
-# gesetzt oder im Fehlerzweig entfernt.
-#
-# Gelesen wird mit dem Python der eigenen Umgebung, nicht mit grep: eine
-# Zeichenkettensuche hielte {"email": "", "passwort": ""} fuer vollstaendig.
-# Ausgegeben wird nichts aus der Datei - weder hier noch im Fehlerfall.
-zugang_vollstaendig() {
-    [ -r "$PCONFIG/zugang.json" ] || return 1
-    "$PY" -c 'import json, sys
-try:
-    z = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    sys.exit(1)
-ok = isinstance(z, dict) and str(z.get("email") or "").strip() != "" and str(z.get("passwort") or "") != ""
-sys.exit(0 if ok else 1)' "$PCONFIG/zugang.json" 2>/dev/null
+# Ist eine Anmeldung bei myAudi gespeichert? Ohne sie wird nicht gestartet und der
+# Sollmerker entfernt (Regeln/03), sonst startete der Waechter den Dienst jede Minute.
+anmeldung_da() {
+    "$PY" "${SKRIPT%/*}/au_anmeldung.py" da --daten "$PDATA" >/dev/null 2>&1
 }
 
 starten() {
@@ -380,11 +360,12 @@ starten() {
         echo "FEHLER: virtuelle Python-Umgebung fehlt ($PY). Plugin neu installieren."
         return 1
     fi
-    if ! zugang_vollstaendig; then
+    if ! anmeldung_da; then
         rm -f "$SOLL"
-        echo "FEHLER: Es sind keine vollstaendigen Zugangsdaten hinterlegt ($PCONFIG/zugang.json)."
-        echo "        Erst im Reiter Einstellungen E-Mail und Passwort des myAudi-Kontos eintragen"
-        echo "        und speichern. Der Dienst bleibt angehalten; der Waechter startet ihn nicht."
+        "$PY" "$SKRIPT" --anmeldung-fehlt >/dev/null 2>&1 8<&-
+        echo "FEHLER: Die Anmeldung bei myAudi fehlt."
+        echo "        Im Reiter Einstellungen einmal im Browser bei myAudi anmelden (E-Mail und"
+        echo "        Passwort allein nimmt Audi nicht mehr an), danach den Dienst starten."
         return 1
     fi
     # Erst hier wird angelegt: nach der Markenpruefung und nachdem feststeht,
@@ -503,7 +484,7 @@ case "$1" in
         # Nur neu starten, wenn der Dienst laufen SOLL. Ein bewusst
         # angehaltener Dienst bleibt angehalten.
         #
-        # SEIT 0.9.15: ohne Zugangsdaten gar nicht erst anlaufen, sondern den
+        # SEIT 0.9.15: ohne Anmeldung gar nicht erst anlaufen, sondern den
         # Sollmerker zuruecknehmen und es EINMAL sagen. Und scheitert der
         # Neustart, sagt das Protokoll es, statt nur die Startdatei.
         # Die Ausgabe von starten() wird gesammelt und danach angehaengt:
@@ -530,9 +511,10 @@ case "$1" in
             : > "$STARTLOG"
             exec 2>>"$STARTLOG"
             jetzt=$(date '+%Y-%m-%d %H:%M:%S')
-            if [ -x "$PY" ] && ! zugang_vollstaendig; then
+            if [ -x "$PY" ] && ! anmeldung_da; then
                 rm -f "$SOLL"
-                echo "[$jetzt] Waechter: keine Zugangsdaten - Dienst bleibt angehalten, Sollmerker entfernt." >> "$LOGDATEI"
+                "$PY" "$SKRIPT" --anmeldung-fehlt >/dev/null 2>&1
+                echo "[$jetzt] Waechter: keine Anmeldung bei myAudi - Dienst bleibt angehalten, Sollmerker entfernt." >> "$LOGDATEI"
                 exit 0
             fi
             echo "[$jetzt] Waechter: Dienst lief nicht, wird neu gestartet." >> "$LOGDATEI"

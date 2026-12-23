@@ -101,14 +101,28 @@ function au_pruefungen($oberflaeche = array())
         $pid > 0 ? au_t('TEST.A_DIENST_LAEUFT') . ' ' . $pid
                  : (au_dienst_soll() ? au_t('TEST.A_DIENST_SOLL_TOT') : au_t('TEST.A_DIENST_GESTOPPT')));
 
-    $zeilen[] = au_pruefzeile($z['email'] !== '' && strpos($z['email'], '@') !== false ? 1 : 0,
-        au_t('TEST.F_KONTO'),
-        $z['email'] !== '' ? au_e($z['email']) : au_t('TEST.A_KONTO_FEHLT'));
-
-    // Ein Pruefknopf darf die FORM eines Geheimnisses beurteilen, nie seinen
-    // Wert anzeigen.
-    $zeilen[] = au_pruefzeile($z['laenge'] > 0 ? 1 : 0, au_t('TEST.F_PASSWORT'),
-        $z['laenge'] > 0 ? sprintf(au_t('TEST.A_PASSWORT_DA'), $z['laenge']) : au_t('TEST.A_PASSWORT_FEHLT'));
+    $anm = au_anmeldung();
+    if (!$anm['da']) {
+        $zeilen[] = au_pruefzeile(0, au_t('TEST.F_ANMELDUNG'),
+            au_t($z['email'] !== '' && $z['laenge'] > 0 ? 'TEST.A_ANMELDUNG_ALT' : 'TEST.A_ANMELDUNG_FEHLT'));
+    } elseif ($anm['abgelehnt']) {
+        $zeilen[] = au_pruefzeile(0, au_t('TEST.F_ANMELDUNG'),
+            sprintf(au_t('TEST.A_ANMELDUNG_ABGELEHNT'), date('d.m.Y H:i', $anm['abgelehnt'])));
+    } else {
+        $zeilen[] = au_pruefzeile(1, au_t('TEST.F_ANMELDUNG'), sprintf(au_t('TEST.A_ANMELDUNG_DA'),
+            date('d.m.Y H:i', $anm['seit']), $anm['erneuert'] > 0 ? date('d.m.Y H:i', $anm['erneuert']) : '-'));
+    }
+    $soll_c = au_anmeldung_connectoren();
+    if ($f['connector'] === '' || !$soll_c) {
+        $zeilen[] = au_pruefzeile(-1, au_t('TEST.F_ANSCHLUSS'), au_t('TEST.A_ANSCHLUSS_UNKLAR'));
+    } elseif (in_array($f['connector'], $soll_c, true)) {
+        $zeilen[] = au_pruefzeile(1, au_t('TEST.F_ANSCHLUSS'), sprintf(au_t('TEST.A_ANSCHLUSS_DA'), au_e($f['connector'])));
+    } else {
+        $zeilen[] = au_pruefzeile(0, au_t('TEST.F_ANSCHLUSS'),
+            sprintf(au_t('TEST.A_ANSCHLUSS_NEIN'), au_e($f['connector']), au_e(implode(', ', $soll_c))));
+    }
+    $zeilen[] = au_pruefzeile(-1, au_t('TEST.F_KONTO'),
+        $z['email'] !== '' || $z['laenge'] > 0 ? au_t('TEST.A_KONTO_DA') : au_t('TEST.A_KONTO_FEHLT'));
 
     /* Die S-PIN ist nur dann Pflicht, wenn eingreifende Befehle freigegeben
      * sind: ohne sie weist der Connector Ver- und Entriegeln ab. */
@@ -129,6 +143,10 @@ function au_pruefungen($oberflaeche = array())
     // In der Markendatei der Bibliothek stehen Anmeldemarken. Sie darf
     // niemandem sonst lesbar sein; die Bibliothek setzt die Rechte nicht
     // selbst, der Dienst holt es nach.
+    $adatei = $p['datadir'] . '/anmeldung.json';
+    $ar = is_file($adatei) ? (fileperms($adatei) & 0777) : -1;
+    $zeilen[] = au_pruefzeile($ar < 0 ? -1 : (($ar & 0077) === 0 ? 1 : 0), au_t('TEST.F_ANMELDEDATEI'),
+        $ar >= 0 ? '0' . decoct($ar) : au_t('TEST.A_MARKE_FEHLT'));
     $marke = $p['datadir'] . '/token.json';
     if (is_file($marke)) {
         $mr = fileperms($marke) & 0777;

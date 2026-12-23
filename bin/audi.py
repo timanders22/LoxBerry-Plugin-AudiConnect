@@ -68,13 +68,14 @@ Aufrufe:
     audi.py --themen        die MQTT-Themen des Sendecodes als JSON (Reiter Test)
     audi.py --mqtt-leeren   zurueckbehaltene Themen des Plugins am Broker
                             abraeumen (Deinstallation)
+    audi.py --anmeldung-fehlt  meldet, dass die Anmeldung bei myAudi fehlt (bin/dienst.sh)
 Jeder andere Schalter wird abgewiesen (C11, Durchgang 29.09.2026).
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
+import au_anmeldung
 import uhrabgleich  # gemeinsames Uhrmodul (Frage 95), Abschrift bin/uhrabgleich.py
 import logging
 import math
@@ -84,6 +85,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
@@ -1144,15 +1146,22 @@ def fehlertext(err: Exception) -> str:
     if name in ("TemporaryAuthenticationError",):
         return ("Die Anmeldung war voruebergehend nicht moeglich. Meist eine Stoerung bei "
                 "Audi - der naechste Takt versucht es erneut.")
+    if name == "NeuAnmelden":
+        return NEU_ANMELDEN_TEXT
+    if name == "AnmeldungFehlt":
+        return anmeldung_fehlt_text()
+    if name == "AnmeldungNetz":
+        return ("Der Anmeldedienst von Audi ist nicht erreichbar (%s). Die gespeicherte Anmeldung "
+                "bleibt erhalten, der naechste Takt versucht es erneut." % fehler_ausschnitt(inhalt))
+    if name == "AnmeldungStoerung":
+        return ("Der Anmeldedienst von Audi hat kein Zugangstoken ausgestellt (%s). Die gespeicherte "
+                "Anmeldung bleibt erhalten, der naechste Takt versucht es erneut."
+                % fehler_ausschnitt(inhalt))
+    if name == "ConnectorPasstNicht":
+        return fehler_ausschnitt(inhalt)
     if name in ("AuthenticationError",):
-        if "netrc" in klein:
-            return ("Die Zugangsdatei konnte nicht gelesen werden. Zugangsdaten in der "
-                    "Oberflaeche neu eintragen und speichern.")
         return ("Anmeldung bei Audi abgewiesen oder nicht abgeschlossen (AuthenticationError: %s). "
-                "Moegliche Gruende: falscher Benutzername oder falsches Passwort des myAudi-Kontos "
-                "(nicht eines Haendlerportals), eine Zwei-Faktor-Bestaetigung, die sich hier nicht "
-                "automatisieren laesst - dann einmal im Browser auf diesem Geraet anmelden -, oder "
-                "eine Aenderung bei Audi. Aus dem Fehler allein laesst sich das nicht unterscheiden."
+                "Hilft ein neuer Versuch nicht, im Reiter Einstellungen erneut bei myAudi anmelden."
                 % fehler_ausschnitt(inhalt))
     if name in ("APICompatibilityError",):
         return ("Die Antwort von Audi sah anders aus als erwartet. Das passiert, wenn Audi "
@@ -1229,8 +1238,16 @@ def _fehler_code_einzeln(err: Exception) -> int:
 
     if name == "TooManyRequestsError" or "429" in klein or "too many requests" in klein:
         return CODE_GEDROSSELT
-    if name == "AuthenticationError":
+    if name in ("AuthenticationError", "NeuAnmelden"):
         return CODE_ANMELDUNG
+    if name == "AnmeldungFehlt":
+        return CODE_ZUGANG_FEHLT
+    if name == "AnmeldungNetz":
+        return CODE_UNERREICHBAR
+    if name == "AnmeldungStoerung":
+        return CODE_STOERUNG
+    if name == "ConnectorPasstNicht":
+        return CODE_EINRICHTUNG
     if name in ("TemporaryAuthenticationError", "APICompatibilityError"):
         return CODE_STOERUNG
     if name == "ConfigurationError":
@@ -2175,8 +2192,7 @@ def befehl_ausfuehren(cc, fahrzeuge: list, cfg: dict, b: dict, bremse: Bremse):
     probe = bool(b.get("probe")) or bool(cfg.get("probe_ein"))
     vorsatz = "PROBE - es wurde NICHTS an das Fahrzeug gesendet. " if probe else ""
 
-    # C10: solange die Anmeldesperre gilt, geht NICHTS an Audi - jeder
-    # Befehl waere ein weiterer Anmeldeversuch mit dem falschen Passwort.
+    # C10: solange die Anmeldesperre gilt, geht NICHTS an Audi.
     if bremse.anmeldesperre:
         return (0, bremse.anmeldesperre, {})
 
@@ -2874,12 +2890,12 @@ def ntp_entschaerfen() -> None:
 def bibliothek_config(z: dict, cfg: dict) -> dict:
     """Die Konfiguration, die CarConnectivity erwartet.
 
-    Zugangsdaten stehen nur hier im Arbeitsspeicher, nie in einer Datei, die
-    die Oberflaeche anzeigt.
+    Der Connector verlangt Benutzername und Passwort; angemeldet wird mit dem Refresh-Token
+    aus bin/au_anmeldung.py, deshalb stehen hier Platzhalter.
     """
     connector = {
-        "username": z["email"],
-        "password": z["passwort"],
+        "username": "browser-anmeldung",
+        "password": "browser-anmeldung",
         "interval": max(TAKT_MIN, int(cfg["intervall"])),
     }
     if z["spin"]:
@@ -4598,18 +4614,31 @@ def signal_behandeln(*_):
 
 
 ANMELDE_GRENZE = 5       # C10: abgewiesene Anmeldungen in Folge bis zur Sperre
-ANMELDESPERRE_TEXT = ("Anmeldung abgelehnt, Zugangsdaten pruefen: nach %d abgewiesenen "
-                      "Anmeldungen in Folge meldet sich der Dienst nicht mehr bei Audi an, "
-                      "bis E-Mail oder Passwort im Reiter Einstellungen geaendert sind. "
-                      "So sperrt Audi das Konto nicht." % ANMELDE_GRENZE)
+ANMELDESPERRE_TEXT = ("Anmeldung abgelehnt: im Reiter Einstellungen erneut bei myAudi anmelden. "
+                      "Audi hat %d Abrufe in Folge abgewiesen, bis dahin fragt der Dienst "
+                      "nicht mehr nach." % ANMELDE_GRENZE)
+NEU_ANMELDEN_TEXT = ("Anmeldung bei myAudi abgelaufen oder widerrufen: im Reiter Einstellungen "
+                     "erneut bei myAudi anmelden. Bis dahin fragt der Dienst nicht mehr nach.")
 
 
-def zugang_kennung(z: dict) -> str:
-    """Pruefsumme von E-Mail und Passwort - woran die Anmeldesperre (C10)
-    erkennt, dass die Zugangsdaten geaendert wurden. Liegt in einer
-    0600-Datei neben zugang.json, das dieselben Werte im Klartext traegt."""
-    roh = "%s\0%s" % (z.get("email", ""), z.get("passwort", ""))
-    return hashlib.sha256(roh.encode("utf-8")).hexdigest()
+def anmeldung_fehlt_text() -> str:
+    z = zugang()
+    if z["email"] and z["passwort"]:
+        return ("Anmeldung bei myAudi fehlt: im Reiter Einstellungen einmal im Browser anmelden. "
+                "E-Mail und Passwort allein nimmt Audi nicht mehr an.")
+    return "Anmeldung bei myAudi fehlt: im Reiter Einstellungen einmal im Browser anmelden."
+
+
+def anmeldung_fehlt_melden() -> None:
+    """Zustand, Abbild und MQTT melden Klasse 7; die letzten Werte und ihr Alter bleiben stehen."""
+    text = anmeldung_fehlt_text()
+    _LOG.error(text)
+    zustand_schreiben(ok=0, fehler=text, fehler_code=CODE_ZUGANG_FEHLT)
+    lox = json_lesen(DATEI_LOXONE)
+    if lox:
+        abbild_schreiben({"ts": ganz(lox.get("ts"), 0), "fahrzeuge": lox.get("fahrzeuge") or {}},
+                         config(), 0, text, CODE_ZUGANG_FEHLT)
+    melden("anmeldung_fehlt", 3, "Audi Connect: " + text)
 
 
 def anmeldesperre_lesen() -> str:
@@ -4617,8 +4646,15 @@ def anmeldesperre_lesen() -> str:
     return k if isinstance(k, str) else ""
 
 
-def anmeldesperre_setzen(kennung: str) -> None:
-    json_schreiben(DATEI_ANMELDESPERRE, {"kennung": kennung, "seit": int(time.time())}, 0o600)
+def anmeldesperre_text() -> str:
+    return NEU_ANMELDEN_TEXT if json_lesen(DATEI_ANMELDESPERRE).get("grund") == "abgelaufen" \
+        else ANMELDESPERRE_TEXT
+
+
+def anmeldesperre_setzen(kennung: str, abgelaufen: bool = False) -> None:
+    json_schreiben(DATEI_ANMELDESPERRE, {"kennung": kennung, "seit": int(time.time()),
+                                         "grund": "abgelaufen" if abgelaufen else "abgewiesen"},
+                   0o600)
 
 
 def anmeldesperre_aufheben() -> None:
@@ -4632,14 +4668,14 @@ def sollmerker_zuruecknehmen(grund: str) -> None:
     """Den Sollmerker von bin/dienst.sh entfernen - NEU IN 0.9.15.
 
     Fuer die Abbrueche VOR der Abrufschleife, die ein Neustart nicht behebt:
-    keine Zugangsdaten, Bibliothek fehlt, Einrichtung abgewiesen. Blieb der
+    keine Anmeldung, Bibliothek fehlt, Einrichtung abgewiesen. Blieb der
     Merker liegen, startete der minuetliche Waechter den Dienst jede Minute
     neu - am Geraet gemessen 444 Mal in gut sieben Stunden. Regeln/03: der
     Sollmerker wird im Fehlerzweig entfernt.
 
-    dienst.sh prueft die Zugangsdaten seit 0.9.15 selbst, bevor es startet.
-    Diese Stelle deckt, was dort nicht ankommt: den Aufruf von Hand, und
-    einen Dienst, dessen Zugangsdaten zwischen Pruefung und Lesen verschwinden.
+    dienst.sh prueft die Anmeldung selbst, bevor es startet. Diese Stelle deckt,
+    was dort nicht ankommt: den Aufruf von Hand, und einen Dienst, dessen
+    Anmeldung zwischen Pruefung und Lesen verschwindet.
     """
     try:
         DATEI_SOLL.unlink()
@@ -4667,11 +4703,13 @@ def dienst(einmal: bool = False) -> int:
 
     cfg = config()
     z = zugang()
-    if not z["email"] or not z["passwort"]:
-        _LOG.error("Zugangsdaten fehlen. Reiter Einstellungen der Plugin-Oberflaeche oeffnen.")
-        zustand_schreiben(ok=0, fehler="Zugangsdaten fehlen.", fehler_code=CODE_ZUGANG_FEHLT)
-        sollmerker_zuruecknehmen("keine Zugangsdaten")
+    anmeldung = au_anmeldung.kennung(PDATA)
+    if not anmeldung:
+        anmeldung_fehlt_melden()
+        sollmerker_zuruecknehmen("keine Anmeldung bei myAudi")
         return 1
+    if anmeldesperre_lesen() not in ("", anmeldung):
+        anmeldesperre_aufheben()
 
     _LOG.info("Dienst startet (Takt %s s, Steuerung %s, eingreifende Befehle %s).",
               cfg["intervall"], "ein" if cfg.get("steuerung_ein") else "aus",
@@ -4696,6 +4734,7 @@ def dienst(einmal: bool = False) -> int:
             # 19.11.2026 in carconnectivity-connector-audi 0.3.2.
             uhrabgleich.uhr_requests_ueberall(str(PDATA), ("vwgroup.io", "cariad.digital", "vwg-connect.com",
                                                            "vwapps.io", "audi.com"))
+            au_anmeldung.einhaengen(PDATA)
             cc = CarConnectivity(config=bibliothek_config(z, cfg),
                                  tokenstore_file=str(DATEI_TOKEN),
                                  cache_file=str(DATEI_ZWISCHEN))
@@ -4743,19 +4782,23 @@ def dienst(einmal: bool = False) -> int:
             code = CODE_OK
             fahrzeuge: dict = {}
             liste: list = []
-            # C10: Anmeldesperre. Sind die Zugangsdaten seither geaendert,
-            # endet der Dienst - die Bibliothek traegt noch die alten, und
-            # der Waechter startet ihn binnen einer Minute mit den neuen.
+            jetzt_angemeldet = au_anmeldung.kennung(PDATA)
+            if not jetzt_angemeldet:
+                anmeldung_fehlt_melden()
+                sollmerker_zuruecknehmen("keine Anmeldung bei myAudi")
+                return 1
+            # C10: Anmeldesperre. Eine neue Anmeldung hebt sie auf.
             sperre = anmeldesperre_lesen()
-            if sperre and sperre != zugang_kennung(zugang()):
+            if sperre and sperre != jetzt_angemeldet:
                 anmeldesperre_aufheben()
-                _LOG.info("Die Zugangsdaten wurden geaendert - die Anmeldesperre ist aufgehoben. "
-                          "Der Dienst endet; der Waechter startet ihn mit den neuen Zugangsdaten.")
-                break
-            bremse.anmeldesperre = ANMELDESPERRE_TEXT if sperre else ""
+                sperre = ""
+                fehler_folge = 0
+                anmelde_fehl = 0
+                _LOG.info("Neue Anmeldung bei myAudi - die Anmeldesperre ist aufgehoben.")
+            bremse.anmeldesperre = anmeldesperre_text() if sperre else ""
             try:
                 if sperre:
-                    raise AnmeldesperreGilt(ANMELDESPERRE_TEXT)
+                    raise AnmeldesperreGilt(bremse.anmeldesperre)
                 # C2: VOR dem Abruf vermerkt, nicht nach dem Erfolg. Bis
                 # 0.9.21 zaehlte ein gescheiterter Abruf nicht, und nach
                 # einem 429 galt jeder Sofortabruf als erlaubt. Auch der
@@ -4793,9 +4836,9 @@ def dienst(einmal: bool = False) -> int:
                 anmelde_fehl = 0
             except AnmeldesperreGilt:
                 # Kein Abruf, keine Anfrage an Audi - nur der Zustand geht hinaus.
-                fehler = ANMELDESPERRE_TEXT
+                fehler = bremse.anmeldesperre
                 code = CODE_ANMELDUNG
-                melde_gebremst("anmeldesperre", ANMELDESPERRE_TEXT, 3600)
+                melde_gebremst("anmeldesperre", fehler, 3600)
             except Exception as err:  # noqa: BLE001
                 fehler = fehlertext(err)
                 code = fehler_code(err)
@@ -4803,11 +4846,13 @@ def dienst(einmal: bool = False) -> int:
                 melde_gebremst("abruf", f"Abruf fehlgeschlagen: {fehler}", 900)
                 if code == CODE_ANMELDUNG:
                     anmelde_fehl += 1
-                    if anmelde_fehl >= ANMELDE_GRENZE:
-                        anmeldesperre_setzen(zugang_kennung(zugang()))
-                        fehler = ANMELDESPERRE_TEXT
-                        _LOG.error(ANMELDESPERRE_TEXT)
-                        melden("anmeldesperre", 3, "Audi Connect: " + ANMELDESPERRE_TEXT)
+                    abgelaufen = any(type(g).__name__ == "NeuAnmelden" for g in ursachen(err))
+                    if abgelaufen or anmelde_fehl >= ANMELDE_GRENZE:
+                        anmeldesperre_setzen(jetzt_angemeldet, abgelaufen)
+                        fehler = anmeldesperre_text()
+                        bremse.anmeldesperre = fehler
+                        _LOG.error(fehler)
+                        melden("anmeldesperre", 3, "Audi Connect: " + fehler)
                 # Erst nach drei Fehlversuchen melden: eine einzelne Stoerung
                 # bei Audi ist kein Anlass, jemanden zu behelligen.
                 if fehler_folge == 3:
@@ -4906,6 +4951,10 @@ def dienst(einmal: bool = False) -> int:
             cc.shutdown()
         except Exception:  # noqa: BLE001
             pass
+        # Die Bibliothek haelt den Prozess sonst fest, bis ihr Offline-Timer je Fahrzeug ablaeuft.
+        for faden in threading.enumerate():
+            if isinstance(faden, threading.Timer):
+                faden.cancel()
         rechte_sichern()
     _LOG.info("Dienst beendet.")
     return 0
@@ -4982,23 +5031,27 @@ def selbsttest() -> int:
         if not schreibbar:
             fehler += 1
 
+    try:
+        au_anmeldung.sitzungsklasse()
+        zeilen.append("[OK]   Die Anmeldung passt zum installierten Audi-Connector")
+    except au_anmeldung.ConnectorPasstNicht as err:
+        fehler += 1
+        zeilen.append(f"[FEHL] {err}")
     z = zugang()
-    # Ein Pruefknopf darf die FORM eines Geheimnisses beurteilen, nie seinen Wert zeigen.
-    if z["email"] and "@" in z["email"]:
-        zeilen.append(f"[OK]   Audi-Benutzername hinterlegt ({z['email'][:2]}...@..., "
-                      f"{len(z['email'])} Zeichen)")
-    elif z["email"]:
+    anm = au_anmeldung.lesen(PDATA)
+    if not anm:
         fehler += 1
-        zeilen.append("[FEHL] Der Benutzername sieht nicht wie eine E-Mail-Adresse aus")
+        zeilen.append("[FEHL] " + anmeldung_fehlt_text())
+    elif anm.get("abgelehnt"):
+        fehler += 1
+        zeilen.append("[FEHL] " + NEU_ANMELDEN_TEXT)
     else:
-        fehler += 1
-        zeilen.append("[FEHL] Kein Benutzername hinterlegt")
-    if z["passwort"]:
-        zeilen.append(f"[OK]   Passwort hinterlegt ({len(z['passwort'])} Zeichen, "
-                      f"Inhalt wird nicht angezeigt)")
-    else:
-        fehler += 1
-        zeilen.append("[FEHL] Kein Passwort hinterlegt")
+        zeilen.append("[OK]   Anmeldung bei myAudi gespeichert (seit %s, zuletzt erneuert %s)"
+                      % tuple(time.strftime("%d.%m.%Y %H:%M", time.localtime(ganz(anm.get(k), 0)))
+                              for k in ("seit", "erneuert")))
+    if z["email"] or z["passwort"]:
+        zeilen.append("[INFO] E-Mail und Passwort sind noch gespeichert, werden aber nicht mehr "
+                      "gebraucht")
     if z["spin"]:
         if z["spin"].isdigit() and len(z["spin"]) == 4:
             zeilen.append("[OK]   S-PIN hinterlegt (vier Ziffern)")
@@ -5015,6 +5068,7 @@ def selbsttest() -> int:
                       "das eigens freigegeben werden muss)")
 
     for name, p, soll in (("Zugangsdatei", DATEI_ZUGANG, True),
+                          ("Anmeldedatei", PDATA / "anmeldung.json", False),
                           ("Markendatei der Bibliothek", DATEI_TOKEN, False)):
         try:
             rechte = p.stat().st_mode & 0o777
@@ -5028,7 +5082,7 @@ def selbsttest() -> int:
                 fehler += 1
                 zeilen.append(f"[FEHL] {name} fehlt: {p}")
             else:
-                zeilen.append(f"[INFO] {name} noch nicht angelegt (entsteht beim ersten Abruf)")
+                zeilen.append(f"[INFO] {name} noch nicht angelegt")
 
     zeilen.append(f"[INFO] Takt {c['intervall']} s (Untergrenze der Bibliothek: {TAKT_MIN} s), "
                   f"Wartung alle {c['takt_wartung']} Takte")
@@ -5120,7 +5174,8 @@ class AnmeldesperreGilt(Exception):
 # AUFRUFE hiess bis 0.9.23 SCHALTER und ueberschrieb damit das gleichnamige
 # Woerterbuch der Fahrzeugeinstellungen weiter oben - aktion=einstellung
 # antwortete immer "Unbekannte Einstellung" (B-Nachzug 01.10.2026).
-AUFRUFE = ("--einmal", "--selbsttest", "--themen", "--mqtt-leeren", "--signal-test")
+AUFRUFE = ("--einmal", "--selbsttest", "--themen", "--mqtt-leeren", "--signal-test",
+           "--anmeldung-fehlt")
 _SPERRE = None
 
 
@@ -5191,6 +5246,10 @@ def main() -> int:
     log_einrichten()
     if "--selbsttest" in sys.argv:
         return selbsttest()
+    if "--anmeldung-fehlt" in sys.argv:
+        if not au_anmeldung.kennung(PDATA):
+            anmeldung_fehlt_melden()
+        return 0
     _SPERRE = dienst_sperre()
     if _SPERRE is None:
         text = ("Ein anderer Lauf dieses Plugins (Dienst oder --einmal) haelt die Sperre - "

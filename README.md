@@ -1,6 +1,6 @@
 # LoxBerry-Plugin: Audi Connect
 
-Version 0.9.54 · LoxBerry ab 3.0 · PHP 7.4 und 8.4
+Version 0.9.55 · LoxBerry ab 3.0 · PHP 7.4 und 8.4
 
 Bindet **Audi-Fahrzeuge** über das myAudi-Konto an Loxone an: Ladezustand,
 Tankfüllstand, Reichweite (elektrisch und Verbrenner getrennt), Kilometerstand,
@@ -22,6 +22,18 @@ Plugin beide Antriebe getrennt.
 > es — und zwar gegen den **Quelltext der festgenagelten Bibliotheksfassung**.
 > Der zweite Vorbehalt steht weiter unten. Schreibende Befehle sind ab Werk
 > gesperrt, eingreifende noch einmal gesondert.
+
+## Neu in 0.9.55
+
+- **Behoben – Anmeldung bei myAudi (nach dem Update einmal nötig):** Audi nimmt die bisherige Anmeldung mit E-Mail und Passwort durch ein Programm nicht mehr an und antwortet mit `400 {"error":"invalid assertion headers"}`: Der alte Anmeldedienst verlangt einen Echtheitsnachweis der myAudi-App, den dieses Plugin nicht hat und nicht nachbildet. Die Anmeldung geschieht jetzt im eigenen Browser: im Reiter *Einstellungen* unter „Bei myAudi anmelden“ die *Anmeldung beginnen*, die Anmeldeseite von Audi öffnen, sich dort anmelden, danach die ganze Adresse aus der Adresszeile einfügen (der Browser kann diese Seite nicht laden, das ist richtig so) und die *Anmeldung abschließen*. Auch eine Zwei-Faktor-Bestätigung geht damit.
+- **Geändert – E-Mail und Passwort sind nicht mehr nötig.** Schon gespeicherte bleiben liegen, bis sie im Reiter *Einstellungen* geleert oder gelöscht werden. Die S-PIN wird weiter für Ver- und Entriegeln gebraucht.
+- **Bestehende Anlagen:** Ohne die neue Anmeldung versucht der Dienst keine mehr, hält an und sagt es (Oberfläche, Protokoll, Benachrichtigung, `GRUND=7`, Healthcheck). Die zuletzt geholten Werte bleiben mit `OK=0` stehen.
+- **Anmeldung abgelaufen oder widerrufen:** eigene Meldung und `GRUND=2`; der Dienst fragt dann nicht weiter nach. Eine Netzstörung oder ein Fehler bei Audi löscht die Anmeldung nie.
+- **Sichern und Zurückspielen** nehmen die Anmeldung mit; ältere Sicherungen gelten weiter. Der Knopf *Anmeldung neu erzwingen* heißt jetzt *Zugangstoken verwerfen*, weil die Anmeldung dabei erhalten bleibt.
+- **Behoben – Reihenfolge der Befehle:** Warteten mehrere Befehle gleichzeitig, arbeitete der Dienst sie in zufälliger Reihenfolge ab; aus „aus“ und dann „ein“ konnte „aus“ als letzter Befehl werden. Jetzt gilt die Reihenfolge, in der sie kamen.
+- **Behoben – Dienst endet sofort:** Nach dem Anhalten blieb der Dienst stehen, bis ein Zeitgeber der Bibliothek ablief; *Dienst anhalten* dauerte deshalb bis zu zehn Sekunden und beendete ihn hart. Er wird jetzt mit abgebrochen.
+- Reiter *Test*: neue Zeilen „Ist eine Anmeldung bei myAudi gespeichert?“, „Passt die Anmeldung zum installierten Audi-Connector?“ und „Ist die Anmeldedatei vor fremden Blicken geschützt?“.
+- Gemessen auf dem Arbeitsrechner (WSL) mit der echten Bibliothek gegen einen nachgebauten Anmelde- und Fahrzeugdienst. **Nicht gemessen:** die Anmeldung an einem echten myAudi-Konto mit diesem Plugin und der Lauf am Gerät.
 
 ## Neu in 0.9.54
 
@@ -926,13 +938,25 @@ Er ist nur **jünger und weniger erprobt**. Deshalb sind in `postinstall.sh`
 verändern als anderswo. Schlägt die feste Fassung fehl, wird die neueste
 genommen — und das ausdrücklich gemeldet.
 
-## Zwei Grenzen
+**Die Anmeldung stellt das Plugin selbst (seit 0.9.55).** Der Connector 0.3.2
+meldet sich bei einem Dienst an, der einen Echtheitsnachweis der myAudi-App
+verlangt. `bin/au_anmeldung.py` ersetzt deshalb zur Laufzeit drei Methoden
+seiner Sitzung (`login`, `refresh`, `_refresh_with_refresh_token`) durch den
+Weg über `group.identity.vwgroup.io` mit der im Browser erteilten Anmeldung
+(OAuth 2.0 mit PKCE). Client-Kennung und Programmkennung (`User-Agent`) sind
+dabei die der myAudi-App, wie beim Connector selbst; ein Echtheitsnachweis der
+App wird weder verlangt noch mitgeschickt. An den Dateien der Bibliothek ändert
+es nichts. Geprüft
+ist das für den Connector 0.3.2; ist eine andere Fassung installiert, startet
+der Dienst nicht, nennt beide Fassungen und meldet `GRUND=8`.
+
+## Eine Grenze
 
 * **Europa.** Der Connector spricht mit dem europäischen Dienst
   (`emea.bff.cariad.digital`).
-* **Zwei-Faktor-Bestätigung.** Einzelne Konten verlangen sie beim Anmelden.
-  Das lässt sich nicht automatisieren; wer betroffen ist, meldet sich einmal
-  im Browser auf diesem Gerät an.
+
+Eine **Zwei-Faktor-Bestätigung** ist seit 0.9.55 keine Grenze mehr: Sie
+geschieht bei der Anmeldung im Browser auf der Seite von Audi.
 
 ## Voraussetzungen
 
@@ -961,6 +985,7 @@ deshalb schon in der Oberfläche ab. Fünf Minuten sind ein guter Anfang.
 ## Aufbau
 
     bin/audi.py               Abrufdienst (Python, eigene venv)
+    bin/au_anmeldung.py       Anmeldung bei myAudi: Link, Codetausch, Erneuern
     bin/au_notify.php         Meldung in den LoxBerry-Benachrichtigungsbereich
     bin/dienst.sh             Start, Stopp, Wächter
     cron/cron.01min           minütlicher Wächter
@@ -974,8 +999,9 @@ deshalb schon in der Oberfläche ab. Fünf Minuten sind ein guter Anfang.
     uninstall/uninstall       Dienst beenden, Sicherungen sicher entfernen
 
 Drei Aufgaben, drei Dateien: Die Oberfläche bedient, der Dienst ruft ab, der
-Endpunkt bedient den Miniserver. Weder Oberfläche noch Endpunkt sprechen je
-selbst mit Audi — sie lesen den Zwischenspeicher und legen Befehle in einer
+Endpunkt bedient den Miniserver. Weder Oberfläche noch Endpunkt sprechen
+selbst mit Audi — einzige Ausnahme ist *Anmeldung abschließen*, das den
+Anmeldecode über `bin/au_anmeldung.py` eintauscht. Sonst lesen sie den Zwischenspeicher und legen Befehle in einer
 Warteschlange ab, die der Dienst im Sekundentakt abarbeitet.
 
 ## Einstellungen sichern und zurückspielen
@@ -983,8 +1009,8 @@ Warteschlange ab, die der Dienst im Sekundentakt abarbeitet.
 Im Reiter *Einstellungen* stehen zwei Knöpfe.
 
 **Einstellungen sichern** lädt eine JSON-Datei mit allen Einstellungen dieses
-Plugins herunter — beide Token **und** die Zugangsdaten des myAudi-Kontos
-(E-Mail, Passwort, S-PIN). Damit ist sie alles, was ein zweiter LoxBerry
+Plugins herunter — beide Token, die Zugangsdaten des myAudi-Kontos
+(E-Mail, Passwort, S-PIN) **und** die Anmeldung bei myAudi. Damit ist sie alles, was ein zweiter LoxBerry
 braucht; damit ist sie aber auch ein Geheimnis. Behandeln Sie die Datei wie
 ein Passwort: nicht in ein Forum hängen und nicht an einen Fehlerbericht
 heften. Nicht enthalten ist das Merkmal gegen fremde Formulare — das entsteht
@@ -1008,6 +1034,12 @@ auf jeder Anlage neu und darf nicht wandern.
   Einstellungen, die eine ältere Fassung noch nicht kannte (Sprachausgabe seit
   0.9.25, Haus-Themen und Kabel-Warnung seit 0.9.30/0.9.32); sie behalten
   ihren bisherigen Wert, und die Meldung nennt sie.
+* Die **Anmeldung bei myAudi** (`zugang.anmeldung`, `zugang.anmeldung_kennung`,
+  seit 0.9.55) wird übernommen, wenn hier keine gilt oder die Sicherung eine
+  andere trägt. Stammt sie von derselben Anmeldung, bleibt die hiesige: Audi
+  kann das Refresh-Token bei jeder Erneuerung ersetzen, das gesicherte ist dann
+  schon verbraucht. Aus demselben Grund stören sich zwei Anlagen mit derselben
+  Anmeldung; auf der zweiten bitte neu anmelden.
 * Danach wird der **Dienst nachgezogen**, und die Meldung sagt, was mit ihm
   geschah — neu gestartet, oder er lief nicht und bleibt gestoppt.
 * Trägt diese Anlage einen Wert, den das Zurückspielen abweisen würde — etwa
@@ -1039,13 +1071,14 @@ ein `rm -rf <ordner>/` trifft den Nachbarn mit dem Punkt nicht:
     config/plugins/<ordner>.backup.zugang.json   die Zugangsdaten (0600)
     config/plugins/<ordner>.lief_vorher          Startmerker
     data/plugins/<ordner>.rettung/               Verlauf, Ladeprotokoll,
-                                                 Merker, Anmeldemarken
+                                                 Merker, Anmeldung bei
+                                                 myAudi, Zugangstoken
     data/plugins/<ordner>.upgrade_laeuft         Marke: es läuft gerade
                                                  eine Aktualisierung
 
 `preupgrade.sh` legt das an, `postinstall.sh` spielt es zurück, und das
 Deinstallationsskript räumt es wieder weg — im Rettungsordner stehen die
-Anmeldemarken des Kontos.
+Anmeldung und das Zugangstoken des Kontos.
 
 Seit 0.9.18 entscheiden beide dabei nach **Inhalt**: eine Konfiguration, die
 kein Geheimnis mehr trägt, überschreibt keine Sicherung, die eines trägt, und
@@ -1059,28 +1092,46 @@ dann, wenn sie weder leer noch `{}` ist.
 > die Anmeldemarken verloren — und mit dem Sollmerker auch die Möglichkeit
 > des Wächters, den Dienst von selbst zurückzuholen.
 
-## Zugangsdaten
+## Anmeldung und Zugangsdaten
 
-Die Zugangsdaten des **myAudi-Kontos** liegen in
+**Anmeldung bei myAudi (seit 0.9.55).** Im Reiter *Einstellungen*:
+
+1. *Anmeldung beginnen* drücken. Der Vorgang gilt 15 Minuten.
+2. *Anmeldeseite von Audi öffnen* und sich dort anmelden. Das Passwort sieht
+   nur Audi.
+3. Der Browser meldet danach, dass er die Seite nicht laden kann; das ist
+   richtig so. In der Adresszeile steht jetzt eine Adresse, die mit
+   `http://localhost:8080/myaudi-callback?` beginnt.
+4. Diese ganze Adresse einfügen und *Anmeldung abschließen* drücken. Läuft der
+   Dienst, wird er neu gestartet; sonst jetzt *Dienst starten*.
+
+Gespeichert wird das Refresh-Token in
+`data/plugins/audiconnect/anmeldung.json` mit den Rechten 0600. Der Dienst
+holt damit Zugangstoken; ersetzt Audi das Refresh-Token, schreibt er das neue
+unteilbar zurück. Es steht nie im Protokoll, in einer Meldung oder auf der
+Seite. Nur wenn Audi es ausdrücklich ablehnt (`invalid_grant`), gilt die
+Anmeldung als abgelaufen; eine Netzstörung ändert nichts an ihr.
+
+**E-Mail und Passwort** braucht das Plugin nicht mehr. Schon gespeicherte
+liegen zusammen mit der S-PIN in
 `config/plugins/audiconnect/zugang.json` mit den Rechten 0600, nicht in der
 Konfiguration, die die Oberfläche anzeigt, und nie in der Loxone-Projektdatei.
 
-Nach der ersten Anmeldung legt die Bibliothek Anmeldemarken in
+Das kurzlebige Zugangstoken legt die Bibliothek in
 `data/plugins/audiconnect/token.json` ab. Die Datei entsteht seit 0.9.12
 gleich mit den Rechten 0600 — der Dienst setzt dafür beim Anlegen der
 Bibliothek kurz die `umask` —, und er zieht die Rechte zusätzlich einmal je
 Abrufzyklus nach. Bis 0.9.11 stand hier, sie würden *nach jedem
 Schreibvorgang* nachgesetzt; das konnte nicht stimmen, denn geschrieben wird
 die Datei von der Bibliothek, und `rechte_sichern()` läuft an drei Stellen —
-einmal nach dem Einrichten, einmal je Zyklus, einmal beim Beenden. Nach einem Passwortwechsel sind sie wertlos —
-dafür gibt es den Knopf *Anmeldung neu erzwingen*.
+einmal nach dem Einrichten, einmal je Zyklus, einmal beim Beenden. Der Knopf
+*Zugangstoken verwerfen* löscht es; die Anmeldung bleibt.
 
-**Anmeldesperre (seit 0.9.22).** Lehnt Audi die Anmeldung fünfmal
-hintereinander ab, meldet sich der Dienst nicht mehr an und meldet
-„Anmeldung abgelehnt, Zugangsdaten prüfen“ (`GRUND=2`), bis E-Mail oder
-Passwort im Reiter *Einstellungen* geändert sind. Dann beendet er sich, und
-der Wächter startet ihn binnen einer Minute mit den neuen Zugangsdaten. So
-sperrt Audi das Konto nicht wegen wiederholter Fehlanmeldungen.
+**Anmeldesperre (seit 0.9.22).** Ist die Anmeldung abgelaufen oder widerrufen,
+sofort, sonst nach fünf Ablehnungen hintereinander fragt der Dienst nicht mehr
+bei Audi nach und meldet es (`GRUND=2`), bis Sie sich im Reiter *Einstellungen*
+erneut angemeldet haben. So sperrt Audi das Konto nicht wegen wiederholter
+Fehlanmeldungen.
 
 Die **S-PIN** wird ausschließlich für Ver- und Entriegeln gebraucht. Ohne sie
 weist der Connector diese beiden Befehle ab; das Plugin sagt das vorher, statt
@@ -1090,8 +1141,9 @@ den Anwender in die Fehlermeldung des Anbieters laufen zu lassen.
 gespeichert, auch nicht die übrigen Felder. Die eingetippten Werte stehen nach
 dem Neuladen wieder im Formular, das beanstandete Feld ist rot umrandet;
 Passwort und S-PIN reisen dabei nie mit. Ein **leer abgeschicktes E-Mail-Feld**
-wird beanstandet, solange ein Konto gespeichert ist — zum Entfernen gibt es den
-Knopf *Zugangsdaten löschen*. Für Passwort und S-PIN heißt ein leeres Feld
+entfernt seit 0.9.55 E-Mail und Passwort, und die Meldung sagt es; die
+Anmeldung und die S-PIN bleiben. Alles zusammen löscht der Knopf
+*Zugangsdaten und Anmeldung löschen*. Für Passwort und S-PIN heißt ein leeres Feld
 weiterhin „unverändert“.
 
 ## Einbindung in Loxone
@@ -1134,7 +1186,7 @@ Statt der laufenden Nummer darf überall auch die Fahrgestellnummer stehen
 `ZUSTAND` ist eine Stufe: `0` offline, `1` geparkt, `2` Zündung an, `3` fährt.
 `GRUND` nennt die Fehlerklasse: `0` in Ordnung, `1` nie gelaufen, `2` Anmeldung
 abgelehnt, `3` Konto gedrosselt, `4` Audi nicht erreichbar, `5` Störung bei
-Audi, `6` kein Fahrzeug im Konto, `7` Zugangsdaten fehlen, `8` Einrichtung
+Audi, `6` kein Fahrzeug im Konto, `7` Anmeldung bei myAudi fehlt, `8` Einrichtung
 fehlerhaft, `9` unbekannt, `10` Abbild älter als das Dreifache des Takts (der
 Dienst steht oder hängt).
 
@@ -1244,6 +1296,11 @@ MIT — siehe [LICENSE](LICENSE). Die Anbindung nutzt
 [carconnectivity](https://github.com/tillsteinbach/CarConnectivity) von Till
 Steinbach und den
 [Audi-Connector](https://github.com/acfischer42/CarConnectivity-connector-audi)
-von Achim Fischer (beide MIT). Das ist keine amtliche Audi-Schnittstelle: Audi
+von Achim Fischer (beide MIT). Das Anmeldeverfahren in `bin/au_anmeldung.py`
+(Adressen, Kennung und Umfang der Anmeldung) folgt der
+Home-Assistant-Integration
+[audi_connect_ha](https://github.com/audiconnect/audi_connect_ha) (MIT,
+© 2019 Arjen van Rhijn) und einer davon abgeleiteten Abspaltung des
+Audi-Connectors (MIT, © 2025 Achim Fischer). Das ist keine amtliche Audi-Schnittstelle: Audi
 kann sie ohne Ankündigung ändern, womit dieses Plugin unbrauchbar würde. Das
 Projekt ist weder mit der AUDI AG verbunden noch von dort unterstützt.

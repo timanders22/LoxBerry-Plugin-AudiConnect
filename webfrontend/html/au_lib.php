@@ -774,6 +774,151 @@ function au_zugang_speichern($email, $passwort, $spin)
     return au_datei_schreiben($p['zugang'], $json, 0600);
 }
 
+/** E-Mail und Passwort entfernen; die S-PIN bleibt. */
+function au_zugang_konto_leeren()
+{
+    $p = au_paths();
+    $alt = au_json_lesen($p['zugang']);
+    return au_datei_schreiben($p['zugang'], json_encode(array('email' => '', 'passwort' => '',
+        'spin' => isset($alt['spin']) ? (string) $alt['spin'] : ''), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 0600);
+}
+
+/* ---------------- Anmeldung bei myAudi im Browser (bin/au_anmeldung.py) ---------------- */
+
+/** Zustand der gespeicherten Anmeldung, ohne das Token. */
+function au_anmeldung()
+{
+    $a = au_json_lesen(au_paths()['datadir'] . '/anmeldung.json');
+    return array(
+        'da'        => !empty($a['refresh_token']) && is_string($a['refresh_token'])
+                       && !empty($a['kennung']) && is_string($a['kennung']),
+        'seit'      => isset($a['seit']) ? (int) $a['seit'] : 0,
+        'erneuert'  => isset($a['erneuert']) ? (int) $a['erneuert'] : 0,
+        'abgelehnt' => isset($a['abgelehnt']) ? (int) $a['abgelehnt'] : 0,
+    );
+}
+
+/** Der offene Anmeldevorgang: array(Adresse, Restsekunden) oder null. */
+function au_anmeldung_vorgang()
+{
+    $v = au_json_lesen(au_paths()['datadir'] . '/anmeldung_vorgang.json');
+    $rest = 900 - (time() - (isset($v['ts']) ? (int) $v['ts'] : 0));
+    if (empty($v['adresse']) || !is_string($v['adresse']) || $rest <= 0 || $rest > 905
+        || strpos($v['adresse'], 'https://group.identity.vwgroup.io/authorize?') !== 0) {
+        return null;
+    }
+    return array($v['adresse'], $rest);
+}
+
+/** Die Antwortzeile von bin/au_anmeldung.py: array(Ergebnis, Zusatz). */
+function au_anmeldung_lesen(array $zeilen)
+{
+    foreach ($zeilen as $z) {
+        if (preg_match('/^ANMELDUNG;ERGEBNIS=([a-z_]{1,20})(?:;(?:ZUSATZ|ADRESSE)=(.*))?$/', trim((string) $z), $m)) {
+            return array($m[1], isset($m[2]) ? substr($m[2], 0, 300) : '');
+        }
+    }
+    return array('umgebung', '');
+}
+
+/** Ruft bin/au_anmeldung.py; $eingabe geht ueber die Standardeingabe, nie auf die Kommandozeile. */
+function au_anmeldung_aufruf($was, $eingabe = '')
+{
+    $p = au_paths();
+    $py = $p['bindir'] . '/venv/bin/python3';
+    $skript = $p['bindir'] . '/au_anmeldung.py';
+    if (!in_array($was, array('link', 'tausch'), true) || !is_file($py) || !is_file($skript)) {
+        return array('umgebung', '');
+    }
+    $rohre = array();
+    $h = @proc_open(escapeshellarg($py) . ' ' . escapeshellarg($skript) . ' ' . $was . ' --daten '
+        . escapeshellarg($p['datadir']) . ' --sprache ' . (au_sprache() === 'de' ? 'de' : 'en') . ' 2>/dev/null',
+        array(0 => array('pipe', 'r'), 1 => array('pipe', 'w')), $rohre);
+    if (!is_resource($h)) {
+        return array('umgebung', '');
+    }
+    @fwrite($rohre[0], (string) $eingabe);
+    fclose($rohre[0]);
+    $aus = (string) stream_get_contents($rohre[1]);
+    fclose($rohre[1]);
+    proc_close($h);
+    return au_anmeldung_lesen(preg_split('/\r?\n/', $aus));
+}
+
+/** Die Connector-Fassungen, fuer die bin/au_anmeldung.py geprueft ist - gelesen aus dem Modul selbst. */
+function au_anmeldung_connectoren()
+{
+    $q = (string) @file_get_contents(au_paths()['bindir'] . '/au_anmeldung.py');
+    if (!preg_match('/^GEPRUEFTE_CONNECTOREN = \(([^)]*)\)/m', $q, $m)) {
+        return array();
+    }
+    preg_match_all('/"([0-9.]+)"/', $m[1], $alle);
+    return $alle[1];
+}
+
+/** Der Satz zu einem Ergebnis von au_anmeldung_aufruf(), schon maskiert. */
+function au_anmeldung_text($ergebnis, $zusatz)
+{
+    $karte = array(
+        'kein_vorgang' => 'EINST.ANM_E_KEIN_VORGANG',
+        'abgelaufen'   => 'EINST.ANM_E_ABGELAUFEN',
+        'adresse'      => 'EINST.ANM_E_ADRESSE',
+        'state'        => 'EINST.ANM_E_STATE',
+        'abgebrochen'  => 'EINST.ANM_E_ABGEBROCHEN',
+        'abgelehnt'    => 'EINST.ANM_E_ABGELEHNT',
+        'netz'         => 'EINST.ANM_E_NETZ',
+        'ohne_refresh' => 'EINST.ANM_E_OHNE_REFRESH',
+        'schreiben'    => 'EINST.ANM_E_SCHREIBEN',
+        'umgebung'     => 'EINST.ANM_E_UMGEBUNG',
+    );
+    $t = au_e(au_t(isset($karte[$ergebnis]) ? $karte[$ergebnis] : 'EINST.ANM_E_STOERUNG'));
+    return $zusatz !== '' ? $t . ' (' . au_e($zusatz) . ')' : $t;
+}
+
+/** Loescht Anmeldung, offenen Vorgang und Zugangstoken. Rueckgabe: was liegen blieb. */
+function au_anmeldung_loeschen()
+{
+    $bleibt = array();
+    foreach (array('anmeldung.json', 'anmeldung_vorgang.json', 'token.json') as $f) {
+        $d = au_paths()['datadir'] . '/' . $f;
+        if (is_file($d) && !@unlink($d)) {
+            $bleibt[] = $d;
+        }
+    }
+    return $bleibt;
+}
+
+/**
+ * Die Anmeldung aus einer Sicherung uebernehmen. Eine Sicherung derselben Anmeldung ersetzt die
+ * geltende nicht: deren Token ist das juengere, das gesicherte kann schon verbraucht sein.
+ */
+function au_anmeldung_uebernehmen($marke, $kennung)
+{
+    $dir = au_paths()['datadir'];
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
+    $fh = @fopen($dir . '/anmeldung.lock', 'c');
+    if ($fh === false) {
+        return false;
+    }
+    @chmod($dir . '/anmeldung.lock', 0600);
+    flock($fh, LOCK_EX);
+    $a = au_json_lesen($dir . '/anmeldung.json');
+    $ist = isset($a['refresh_token']) ? $a['refresh_token'] : '';
+    $ok = true;
+    if ($ist !== $marke && ($ist === '' || !empty($a['abgelehnt']) || !isset($a['kennung']) || $a['kennung'] !== $kennung)) {
+        $ok = au_datei_schreiben($dir . '/anmeldung.json', json_encode(array('refresh_token' => $marke,
+            'kennung' => $kennung, 'seit' => time(), 'erneuert' => 0)), 0600);
+        if ($ok && is_file($dir . '/token.json')) {
+            @unlink($dir . '/token.json');
+        }
+    }
+    flock($fh, LOCK_UN);
+    fclose($fh);
+    return $ok;
+}
+
 /** Zufallstoken fuer den unangemeldeten Endpunkt. */
 function au_token_erzeugen($laenge = 24)
 {
@@ -1821,7 +1966,9 @@ function au_befehl_absetzen($befehl, $wartezeit = null)
     if (!is_dir($ordner) && !@mkdir($ordner, 0775, true) && !is_dir($ordner)) {
         return array(0, 'Der Ordner fuer die Warteschlange liess sich nicht anlegen: ' . $ordner);
     }
-    $kennung = bin2hex(random_bytes(8));
+    // Zeit in fester Breite vorn: bin/audi.py arbeitet nach Dateinamen sortiert ab.
+    $jetzt = explode(' ', microtime());
+    $kennung = sprintf('%08x%05x%03x', (int) $jetzt[1], min(999999, (int) ((float) $jetzt[0] * 1000000)), random_int(0, 4095));
     $datei = $ordner . '/' . $kennung . '.json';
     $tmp = $datei . '.tmp';
     /* C14 (Durchgang 29.09.2026): "=== false" hielt eine gekuerzte Datei fuer
@@ -3628,10 +3775,14 @@ function au_sicherung_bauen($pruefen = true)
 function au_sicherung_zugang_jetzt()
 {
     $z = au_json_lesen(au_paths()['zugang']);
+    $a = au_anmeldung();
+    $m = $a['da'] && !$a['abgelehnt'] ? au_json_lesen(au_paths()['datadir'] . '/anmeldung.json') : array();
     return array(
         'email'    => isset($z['email']) ? (string) $z['email'] : '',
         'passwort' => isset($z['passwort']) ? (string) $z['passwort'] : '',
         'spin'     => isset($z['spin']) ? (string) $z['spin'] : '',
+        'anmeldung' => isset($m['refresh_token']) ? (string) $m['refresh_token'] : '',
+        'anmeldung_kennung' => isset($m['kennung']) ? (string) $m['kennung'] : '',
     );
 }
 
@@ -3717,7 +3868,7 @@ function au_sicherung_beschreibung()
         'ansage_regeln' => sicherung_block(array_keys(ansage_regeln_vorgaben())) + array(
             'pruefen' => function ($w) { $g = ''; return ansage_regeln_wert($w, $g) === null ? au_t('EINST.SICH_REGELN') : ''; },
             'wandeln' => function ($w) { $g = ''; return ansage_regeln_wert($w, $g); }),
-        'zugang' => sicherung_block(array('email', 'passwort', 'spin')),
+        'zugang' => sicherung_block(array('email', 'passwort', 'spin', 'anmeldung', 'anmeldung_kennung')),
     );
     /* Nr. 36 b und Gruppe 41: eine Sicherung von 0.9.24 bzw. 0.9.29 oder frueher kennt diese Schluessel nicht; sie
      * behalten den Wert dieser Anlage (bis 0.9.43 ging $neu dafuer vom Bestand aus), und die Meldung nennt sie. */
@@ -3774,7 +3925,11 @@ function au_sicherung_zugang_lesen($w)
     }
     $mangel = array();
     $z = array();
-    foreach (array('email', 'passwort', 'spin') as $zk) {
+    foreach (array('email', 'passwort', 'spin', 'anmeldung', 'anmeldung_kennung') as $zk) {
+        if (!array_key_exists($zk, $w) && strpos($zk, 'anmeldung') === 0) {     // Sicherungen bis 0.9.54
+            $z[$zk] = '';
+            continue;
+        }
         if (!array_key_exists($zk, $w)) {
             $mangel[] = sprintf(au_t('EINST.SICH_ZUGANG_FEHLT'), 'zugang.' . $zk);
             continue;
@@ -3791,6 +3946,13 @@ function au_sicherung_zugang_lesen($w)
     }
     if ($z['spin'] !== '' && !preg_match('/^[0-9]{4}$/', $z['spin'])) {
         $mangel[] = au_t('EINST.FEHLER_SPIN');
+    }
+    if ($z['anmeldung'] !== '' && !preg_match('/^[\x21-\x7E]+\z/', $z['anmeldung'])) {
+        $mangel[] = sprintf(au_t('EINST.SICH_WERT_FORM'), 'zugang.anmeldung');
+    }
+    if (($z['anmeldung'] !== '' || $z['anmeldung_kennung'] !== '')
+        && !preg_match('/^[0-9a-f]{16}\z/', $z['anmeldung_kennung'])) {
+        $mangel[] = sprintf(au_t('EINST.SICH_WERT_FORM'), 'zugang.anmeldung_kennung');
     }
     return $mangel ? array(null, $mangel) : array($z, array());
 }
@@ -3880,11 +4042,11 @@ function au_neue_schluessel_0930()
                  'signal_ausfall', 'signal_vorklima');
 }
 
-/** Sind Zugangsdaten eingetragen? (E-Mail und Passwort; die S-PIN ist fuer das Lesen nicht noetig.) */
+/** Ist eine Anmeldung bei myAudi gespeichert? */
 function au_zugang_da()
 {
-    $z = au_zugang();
-    return $z['email'] !== '' && $z['laenge'] > 0;
+    $a = au_anmeldung();
+    return $a['da'];
 }
 
 /* ---------------- G1: MQTT-Gateway V2 ---------------- */
@@ -4603,8 +4765,15 @@ function au_gesund_urteil(array $f)
                 'takt_s' => 300, 'erfolg_alter_s' => -1, 'fehler_folge' => 0, 'fahrzeuge' => 0, 'mqtt_ein' => false,
                 'gateway' => array(), 'broker_fehler' => null, 'v2' => array(null, ''), 'bruecke_soll' => false,
                 'bruecke_laeuft' => null);
+    if (!$f['eingerichtet'] && !empty($f['altkonto'])) {
+        return array(4, 'Anmeldung bei myAudi fehlt - im Reiter Einstellungen einmal im Browser anmelden (E-Mail und '
+            . 'Passwort allein nimmt Audi nicht mehr an)');
+    }
     if (!$f['eingerichtet']) {
-        return array(6, 'nicht eingerichtet - Zugangsdaten im Reiter Einstellungen eintragen');
+        return array(6, 'nicht eingerichtet - im Reiter Einstellungen bei myAudi anmelden');
+    }
+    if (!empty($f['abgelehnt'])) {
+        return array(3, 'Anmeldung bei myAudi abgelaufen oder widerrufen - im Reiter Einstellungen erneut anmelden');
     }
     $pid = (int) $f['pid'];
     if (!$f['soll'] && $pid <= 0) {
@@ -4681,7 +4850,11 @@ function au_gesund_fakten(array $cfg)
     $p = au_paths();
     $jetzt = time();
     $f = array();
-    $f['eingerichtet'] = (bool) au_zugang_da();
+    $anm = au_anmeldung();
+    $f['eingerichtet'] = $anm['da'];
+    $f['abgelehnt'] = $anm['abgelehnt'] > 0;
+    $zg = au_zugang();
+    $f['altkonto'] = $zg['email'] !== '' && $zg['laenge'] > 0;
     $f['soll'] = (int) au_dienst_soll() === 1;
     $f['pid'] = (int) au_dienst_pid();
     /* Der Start des laufenden Dienstes: die PID-Datei, wenn sie genau diesen Prozess nennt. */
