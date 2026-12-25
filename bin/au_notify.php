@@ -73,7 +73,7 @@ if (!file_exists($sdk)) {
 require_once $home . '/libs/phplib/loxberry_system.php';
 require_once $sdk;
 
-$schwere = isset($argv[1]) && preg_match('/^[0-9]+$/', (string) $argv[1]) ? (int) $argv[1] : 4;
+$schwere = isset($argv[1]) && preg_match('/^[0-9]+\z/', (string) $argv[1]) ? (int) $argv[1] : 4;
 $text    = isset($argv[2]) ? (string) $argv[2] : '';
 if (trim($text) === '') {
     fwrite(STDERR, "Kein Text angegeben.\n");

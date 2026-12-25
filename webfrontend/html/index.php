@@ -68,8 +68,11 @@
  * richtig.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 require_once __DIR__ . '/au_lib.php';
+schaubild_band_http('aktion', array('fahrzeug', 'temp', 'prozent', 'ampere', 'dauer', 'name', 'wert'), array('status', 'laden', 'wartung', 'position', 'text', 'ladungen', 'fahrzeuge', 'roh'));
 header('Content-Type: text/plain; charset=utf-8');
 
 /* au_config(false): der unangemeldete Endpunkt heilt NICHT.
@@ -141,9 +144,9 @@ if ($au_lesetoken === '' && $au_schalttoken === '') {
     exit;
 }
 $au_passt = false;
-if ($au_schalttoken !== '' && hash_equals($au_schalttoken, $au_ist)) {
+if ($au_schalttoken !== '' && schaubild_band_frei(hash_equals($au_schalttoken, $au_ist))) {
     $au_passt = true;
-} elseif (!$au_schaltet && $au_lesetoken !== '' && hash_equals($au_lesetoken, $au_ist)) {
+} elseif (!$au_schaltet && $au_lesetoken !== '' && schaubild_band_frei(hash_equals($au_lesetoken, $au_ist))) {
     $au_passt = true;
 }
 if (!$au_passt) {
@@ -317,7 +320,7 @@ if ($au_aktion === 'ladungen') {
     $au_lfz = au_param('fahrzeug', '/^([0-9]{1,2}|[A-Za-z0-9]{17})$/', '');
     $au_lnr = 0;
     if ($au_lfz !== '') {
-        if (preg_match('/^[0-9]{1,2}$/', $au_lfz)) {
+        if (preg_match('/^[0-9]{1,2}\z/', $au_lfz)) {
             $au_lnr = (int) $au_lfz;
         } else {
             foreach ($au_alle as $au_lk => $au_lv) {

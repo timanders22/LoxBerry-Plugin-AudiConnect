@@ -49,6 +49,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * Hausherrn 12.11.2026): Einstellungen sichern und zurueckspielen nach denselben Regeln wie in den
  * anderen Linien. Die Beschreibung dieser Linie steht in au_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.52, Regeln/07)
 require_once __DIR__ . '/uhrabgleich.php';   // gemeinsames Uhrmodul (Frage 95), Abschrift von Werkzeuge/gemeinsam/uhrabgleich.php
 
@@ -260,6 +261,7 @@ function au_vorgaben()
         // Nur hier, nicht im Dienst
         'tts'               => ansage_werk_block(),     // Stamm 1.3.2: ab Werk an, nur fuer einen nie gespeicherten Block
         'ansage_regeln' => ansage_regeln_vorgaben(),
+        'schaubild'         => schaubild_vorgaben(),
         'ansage_token_herkunft' => array(),
         'aktionstoken'      => '',
         'schalttoken'       => '',
@@ -814,7 +816,7 @@ function au_anmeldung_vorgang()
 function au_anmeldung_lesen(array $zeilen)
 {
     foreach ($zeilen as $z) {
-        if (preg_match('/^ANMELDUNG;ERGEBNIS=([a-z_]{1,20})(?:;(?:ZUSATZ|ADRESSE)=(.*))?$/', trim((string) $z), $m)) {
+        if (preg_match('/^ANMELDUNG;ERGEBNIS=([a-z_]{1,20})(?:;(?:ZUSATZ|ADRESSE)=(.*))?\z/', trim((string) $z), $m)) {
             return array($m[1], isset($m[2]) ? substr($m[2], 0, 300) : '');
         }
     }
@@ -1314,7 +1316,7 @@ function au_dienste_suchen()
         return $treffer;
     }
     while (($e = readdir($dh)) !== false) {
-        if (!preg_match('/^[0-9]+$/', $e)) {
+        if (!preg_match('/^[0-9]+\z/', $e)) {
             continue;
         }
         if (au_ist_dienst($e, $skript)) {
@@ -1420,7 +1422,7 @@ function au_marke()
     // nicht auf jedem LoxBerry geladen ist (Regeln/02, Pflichtpruefung).
     // Diese Zeile entscheidet, ob eine Marke gilt - ein Aufruf ins Leere
     // waere ein toedlicher Fehler ausgerechnet im Reiter Test.
-    if ($roh === '' || !preg_match('/^[0-9]+$/', $roh)) {
+    if ($roh === '' || !preg_match('/^[0-9]+\z/', $roh)) {
         return array('alter' => null, 'gilt' => false);
     }
     $alter = time() - (int) $roh;
@@ -1529,7 +1531,7 @@ function au_meld_aus_cfg($cfg)
 function au_signal_test_lesen(array $zeilen)
 {
     foreach ($zeilen as $z) {
-        if (preg_match('/^SIGNAL_TEST;ERGEBNIS=([a-z_]+);TEXT=(.*)$/', trim((string) $z), $m)
+        if (preg_match('/^SIGNAL_TEST;ERGEBNIS=([a-z_]+);TEXT=(.*)\z/', trim((string) $z), $m)
             && in_array($m[1], array('angenommen', 'abgelehnt', 'keine_antwort', 'aus', 'nicht_moeglich'), true)) {
             return array($m[1], substr($m[2], 0, 200));
         }
@@ -1973,6 +1975,7 @@ function au_befehl_absetzen($befehl, $wartezeit = null)
     $tmp = $datei . '.tmp';
     /* C14 (Durchgang 29.09.2026): "=== false" hielt eine gekuerzte Datei fuer
      * geschrieben, und ein json_encode()-Fehler ergab eine leere. */
+    $befehl['ts'] = time();
     $js = json_encode($befehl);
     if ($js === false || @file_put_contents($tmp, $js) !== strlen($js) || !@rename($tmp, $datei)) {
         @unlink($tmp);
@@ -3249,7 +3252,7 @@ function au_wert_pruefen($k, $v)
     $grenzen = au_grenzen();
     if (isset($grenzen[$k])) {
         $t = trim((string) $v);
-        if (!preg_match('/^[0-9]+$/', $t)) {
+        if (!preg_match('/^[0-9]+\z/', $t)) {
             return sprintf(au_t('EINST.SICH_WERT_ZAHL'), au_e((string) $k));
         }
         $z = (int) $t;
@@ -3307,7 +3310,7 @@ function au_wert_pruefen($k, $v)
     }
     if ($k === 'heim_breite' || $k === 'heim_laenge' || $k === 'ladeempf_grenze') {
         // Duerfen negativ und gebrochen sein, auch mit Komma.
-        if ((string) $v !== '' && preg_match('/^-?[0-9]{1,7}([.,][0-9]{1,8})?$/', (string) $v) !== 1) {
+        if ((string) $v !== '' && preg_match('/^-?[0-9]{1,7}([.,][0-9]{1,8})?\z/', (string) $v) !== 1) {
             return sprintf(au_t('EINST.SICH_WERT_ZAHL'), au_e((string) $k));
         }
         return '';
@@ -3442,13 +3445,6 @@ function au_tts_lage($neu = null)
     static $e = array('block' => null, 'roh' => null, 'verworfen' => array(), 'ungueltig' => array(), 'grund' => '');
     if ($neu !== null) { $e = $neu; }
     return $e;
-}
-
-/** Frage 46: die Namen, die zuletzt im Block tts verworfen wurden - nur Namen, nie Werte (Huelle um au_tts_lage()). */
-function au_tts_verworfen()
-{
-    $e = au_tts_lage();
-    return $e['verworfen'];
 }
 
 /* Fragen 55-59 (Entscheidung des Hausherrn 18.11.2026): unbekannte Eintraege im Block tts verwerfen, den Block pruefen
@@ -3868,6 +3864,7 @@ function au_sicherung_beschreibung()
         'ansage_regeln' => sicherung_block(array_keys(ansage_regeln_vorgaben())) + array(
             'pruefen' => function ($w) { $g = ''; return ansage_regeln_wert($w, $g) === null ? au_t('EINST.SICH_REGELN') : ''; },
             'wandeln' => function ($w) { $g = ''; return ansage_regeln_wert($w, $g); }),
+        'schaubild' => schaubild_sicherung_knoten(array('t' => 'au_t')),
         'zugang' => sicherung_block(array('email', 'passwort', 'spin', 'anmeldung', 'anmeldung_kennung')),
     );
     /* Nr. 36 b und Gruppe 41: eine Sicherung von 0.9.24 bzw. 0.9.29 oder frueher kennt diese Schluessel nicht; sie
@@ -3944,7 +3941,7 @@ function au_sicherung_zugang_lesen($w)
     if ($z['email'] !== '' && !filter_var($z['email'], FILTER_VALIDATE_EMAIL)) {
         $mangel[] = au_t('EINST.FEHLER_EMAIL');
     }
-    if ($z['spin'] !== '' && !preg_match('/^[0-9]{4}$/', $z['spin'])) {
+    if ($z['spin'] !== '' && !preg_match('/^[0-9]{4}\z/', $z['spin'])) {
         $mangel[] = au_t('EINST.FEHLER_SPIN');
     }
     if ($z['anmeldung'] !== '' && !preg_match('/^[\x21-\x7E]+\z/', $z['anmeldung'])) {
@@ -3999,10 +3996,10 @@ function au_sammel_wert($k, $v)
 {
     $v = trim((string) $v);
     if ($k === 'kabel_uhr') {
-        return preg_match('/^([01][0-9]|2[0-3]):[0-5][0-9]$/', $v) ? $v : null;
+        return preg_match('/^([01][0-9]|2[0-3]):[0-5][0-9]\z/', $v) ? $v : null;
     }
     $g = array('kabel_soc' => array(1, 100), 'kabel_abfahrt_min' => array(0, 720), 'vorklima_min_soc' => array(0, 100));
-    if (!isset($g[$k]) || !preg_match('/^[0-9]{1,3}$/', $v) || (int) $v < $g[$k][0] || (int) $v > $g[$k][1]) {
+    if (!isset($g[$k]) || !preg_match('/^[0-9]{1,3}\z/', $v) || (int) $v < $g[$k][0] || (int) $v > $g[$k][1]) {
         return null;
     }
     return (int) $v;
@@ -4039,7 +4036,7 @@ function au_neue_schluessel_0930()
                  'vorklima_anwesend_ein', 'vorklima_wetter_ein', 'vorklima_kalt_unter', 'vorklima_heiss_ueber',
                  'ankunft_ein', 'ankunft_quelle', 'haus_strompreis_ein', 'ladeempf_quelle', 'signal_ein',
                  'signal_praefix', 'signal_laden_fertig', 'signal_laden_abbruch', 'signal_offen',
-                 'signal_ausfall', 'signal_vorklima');
+                 'signal_ausfall', 'signal_vorklima', 'schaubild');
 }
 
 /** Ist eine Anmeldung bei myAudi gespeichert? */
@@ -4087,7 +4084,7 @@ function au_v2_fahrzeugnummern()
 {
     $n = array();
     foreach (array_keys(au_fahrzeuge()) as $k) {
-        if (preg_match('/^[0-9]{1,2}$/', (string) $k) && (int) $k >= 1) {
+        if (preg_match('/^[0-9]{1,2}\z/', (string) $k) && (int) $k >= 1) {
             $n[] = (int) $k;
         }
     }
@@ -4721,13 +4718,13 @@ function au_wert_g41($k, $v)
         return $s === null ? null : (string) $s;
     }
     if ($k === 'vorklima_kalt_unter' || $k === 'vorklima_heiss_ueber') {
-        return (preg_match('/^-?[0-9]{1,2}$/', $v) && (int) $v >= -30 && (int) $v <= 45) ? (string) (int) $v : null;
+        return (preg_match('/^-?[0-9]{1,2}\z/', $v) && (int) $v >= -30 && (int) $v <= 45) ? (string) (int) $v : null;
     }
     if ($k === 'ankunft_quelle') {
         if ($v === '') {
             return '';
         }
-        if (!preg_match('/^(tag|person):[A-Za-z0-9_-]{1,40}(,(tag|person):[A-Za-z0-9_-]{1,40}){0,3}$/', $v)) {
+        if (!preg_match('/^(tag|person):[A-Za-z0-9_-]{1,40}(,(tag|person):[A-Za-z0-9_-]{1,40}){0,3}\z/', $v)) {
             return null;
         }
         if (preg_match('/(^|,)person:(jemand|zaehler)(,|$)/', $v)) {
@@ -4739,7 +4736,7 @@ function au_wert_g41($k, $v)
         return in_array($v, array('thema', 'haus'), true) ? $v : null;
     }
     if ($k === 'signal_praefix') {
-        return preg_match('/^[A-Za-z0-9_-]{1,40}$/', $v) ? $v : null;
+        return preg_match('/^[A-Za-z0-9_-]{1,40}\z/', $v) ? $v : null;
     }
     return $v;
 }
@@ -4872,8 +4869,8 @@ function au_gesund_fakten(array $cfg)
     $lox = is_array($lox) ? $lox : array();
     $f['takt_s'] = isset($cfg['intervall']) && is_numeric($cfg['intervall']) ? (int) $cfg['intervall'] : 300;
     $lz = preg_split('/\s+/', trim((string) @file_get_contents($p['datadir'] . '/lebenszeichen')));
-    $lts = (isset($lz[0]) && preg_match('/^[0-9]+$/', $lz[0])) ? (int) $lz[0] : 0;
-    if (isset($lz[1]) && preg_match('/^[0-9]+$/', $lz[1])) {
+    $lts = (isset($lz[0]) && preg_match('/^[0-9]+\z/', $lz[0])) ? (int) $lz[0] : 0;
+    if (isset($lz[1]) && preg_match('/^[0-9]+\z/', $lz[1])) {
         $f['takt_s'] = (int) $lz[1];
     }
     $lts = max($lts, $start);

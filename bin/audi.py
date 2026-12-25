@@ -410,6 +410,7 @@ CODE_UNBEKANNT = 9
 
 _LAUF = True
 _LOG = logging.getLogger("audi")
+VERFALL_BEFEHL = 300
 _LETZTE_MELDUNG: dict = {}
 _LETZTE_NOTIZ: dict = {}
 
@@ -2539,6 +2540,12 @@ def wert_zahl(v):
     return int(f) if f == int(f) else round(f, 1)
 
 
+def befehl_alter(b: dict, mtime) -> int | None:
+    """Sekunden seit dem Einreihen (ts, sonst Aenderungszeit der Datei); None = unbekannt."""
+    seit = ganz(b.get("ts"), 0) or int(mtime or 0)
+    return int(time.time() - seit) if seit > 0 else None
+
+
 def warteschlange(cc, fahrzeuge: list, cfg: dict, bremse: Bremse) -> bool:
     """Arbeitet alle vorliegenden Befehle ab. True, wenn ein Sofortabruf
     angefordert wurde."""
@@ -2548,11 +2555,27 @@ def warteschlange(cc, fahrzeuge: list, cfg: dict, bremse: Bremse) -> bool:
         b = json_lesen(datei)
         kennung = datei.stem
         try:
-            datei.unlink()
+            mtime = datei.stat().st_mtime
         except OSError:
-            pass
+            mtime = None
+        try:
+            datei.unlink()
+        except OSError as err:
+            melde_gebremst("befehl_entnehmen",
+                           f"Befehl {kennung}: die Datei liess sich nicht aus der "
+                           f"Warteschlange nehmen ({err}) - er wird hier nicht "
+                           f"ausgefuehrt.", 60)
+            continue
         if not b:
             antwort_schreiben(kennung, 0, "Befehlsdatei war leer oder unlesbar.")
+            continue
+        alter = befehl_alter(b, mtime)
+        if alter is None or not -5 <= alter <= VERFALL_BEFEHL:
+            antwort_schreiben(kennung, 0,
+                              f"Der Befehl ist verfallen (Alter {alter} s, erlaubt sind "
+                              f"{VERFALL_BEFEHL} s) und wird nicht mehr ausgefuehrt.")
+            _LOG.warning("Befehl %s (%s) verfallen, Alter %s s - nicht ausgefuehrt.",
+                         kennung, b.get("aktion"), alter)
             continue
         try:
             ok, meldung, zusatz = befehl_ausfuehren(cc, fahrzeuge, cfg, b, bremse)

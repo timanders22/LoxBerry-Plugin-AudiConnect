@@ -16,6 +16,9 @@
  * Kompatibel mit PHP 7.4 und PHP 8.x (LoxBerry 3.x/4.x).
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 
 /* Bibliothek einbinden. Sie liegt unter webfrontend/html/, weil der
@@ -64,13 +67,14 @@ if ($au_p['home'] !== '' && is_file($au_p['home'] . '/libs/phplib/loxberry_syste
  * ================================================================== */
 $au_reiter = array(
     'settings' => 'REITER.EINSTELLUNGEN',
+    'schaubild' => 'SCHAUBILD.REITER',
     'mqtt'     => 'MQTT',
     'loxone'   => 'REITER.LOXONE',
     'ladungen' => 'REITER.LADUNGEN',
     'test'     => 'REITER.TEST',
     'log'      => 'REITER.LOG',
 );
-$au_muster = '/^tab-(' . implode('|', array_keys($au_reiter)) . ')$/';
+$au_muster = '/^tab-(' . implode('|', array_keys($au_reiter)) . ')\z/';
 $au_tab = 'tab-settings';
 if (isset($_POST['activetab']) && preg_match($au_muster, (string) $_POST['activetab'])) {
     $au_tab = (string) $_POST['activetab'];
@@ -237,6 +241,8 @@ $au_post = (isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : '')
 // U1: war es ein POST? Bleibt wahr, auch wenn das Formularmerkmal nicht passt.
 $au_post_roh = $au_post;
 $au_eingaben = null;       // X-2: die Eingaben eines beanstandeten Formulars
+$au_sb = require __DIR__ . '/schaubild_linie.php';
+if (!$au_post) { schaubild_abruf($au_sb, '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild"><input data-role="none" type="hidden" name="formtoken" value="' . au_e(au_formtoken()) . '">'); }
 
 /* U1 (Durchgang 29.09.2026): die Einmalmeldung der vorigen Anfrage - NUR beim
  * GET. Beim POST sind die Listen zugleich die Sammler der Eingabepruefung. */
@@ -286,7 +292,7 @@ if ($au_post && !au_formtoken_pruefen()) {
  * ================================================================== */
 /* ---------------- Vorlagen herunterladen ---------------- */
 if ($au_post && isset($_POST['vorlage'])) {
-    $au_nr = preg_match('/^[0-9]{1,2}$/', (string) $_POST['vorlage']) ? (int) $_POST['vorlage'] : 1;
+    $au_nr = preg_match('/^[0-9]{1,2}\z/', (string) $_POST['vorlage']) ? (int) $_POST['vorlage'] : 1;
     $au_art = isset($_POST['vorlage_art']) ? (string) $_POST['vorlage_art'] : 'status';
     if (!in_array($au_art, array('status', 'laden', 'wartung', 'position'), true)) {
         $au_art = 'status';
@@ -299,7 +305,7 @@ if ($au_post && isset($_POST['vorlage'])) {
     exit;
 }
 if ($au_post && isset($_POST['vorlage_vo'])) {
-    $au_nr = preg_match('/^[0-9]{1,2}$/', (string) $_POST['vorlage_vo']) ? (int) $_POST['vorlage_vo'] : 1;
+    $au_nr = preg_match('/^[0-9]{1,2}\z/', (string) $_POST['vorlage_vo']) ? (int) $_POST['vorlage_vo'] : 1;
     list($au_name, $au_inhalt) = au_vorlage_vo($au_nr);
     while (ob_get_level() > 0) { @ob_end_clean(); }
     header('Content-Type: application/xml; charset=utf-8');
@@ -319,7 +325,7 @@ if ($au_post && isset($_POST['vorlage_befehle'])) {
     }
 }
 if ($au_post && isset($_POST['verlauf_csv'])) {
-    $au_nr = preg_match('/^[0-9]{1,2}$/', (string) $_POST['verlauf_csv']) ? (int) $_POST['verlauf_csv'] : 1;
+    $au_nr = preg_match('/^[0-9]{1,2}\z/', (string) $_POST['verlauf_csv']) ? (int) $_POST['verlauf_csv'] : 1;
     while (ob_get_level() > 0) { @ob_end_clean(); }
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="audi_verlauf_' . $au_nr . '.csv"');
@@ -340,7 +346,7 @@ if ($au_post && isset($_POST['speichern'])) {
                    'befehle_stunde', 'strom_abstand') as $au_feld) {
         $au_grenzen = $au_alle_grenzen[$au_feld];
         $au_wert = isset($_POST[$au_feld]) ? trim((string) $_POST[$au_feld]) : '';
-        if (!preg_match('/^[0-9]+$/', $au_wert)) {
+        if (!preg_match('/^[0-9]+\z/', $au_wert)) {
             $au_fehler[] = sprintf(au_t('EINST.FEHLER_ZAHL'), au_t('EINST.L_' . strtoupper($au_feld)));
             au_bean($au_feld);     // X-2
             continue;
@@ -412,7 +418,7 @@ if ($au_post && isset($_POST['speichern'])) {
     /* Das Feld zeigt die gespeicherte E-Mail an; leer wird es nur, wenn jemand sie loescht. Gebraucht
      * wird sie nicht mehr, also geht sie samt Passwort, und die Seite sagt es. */
     $au_konto_weg = isset($_POST['email']) && $au_email === '' && $au_zg_vorher['email'] !== '';
-    if ($au_spin_neu !== '' && !preg_match('/^[0-9]{4}$/', $au_spin_neu)) {
+    if ($au_spin_neu !== '' && !preg_match('/^[0-9]{4}\z/', $au_spin_neu)) {
         // Ist die FORM eines Geheimnisses erkennbar falsch, wird beim Speichern
         // abgewiesen, statt den Benutzer in eine Fehlermeldung des Anbieters
         // laufen zu lassen.
@@ -512,7 +518,7 @@ if ($au_post && isset($_POST['save_automatik'])) {
                    'heim_radius') as $au_feld) {
         $au_grenzen = $au_alle_grenzen[$au_feld];
         $au_wert = isset($_POST[$au_feld]) ? trim((string) $_POST[$au_feld]) : '';
-        if (!preg_match('/^[0-9]+$/', $au_wert)) {
+        if (!preg_match('/^[0-9]+\z/', $au_wert)) {
             $au_fehler[] = sprintf(au_t('EINST.FEHLER_ZAHL'), au_t('EINST.L_' . strtoupper($au_feld)));
             au_bean($au_feld);     // X-2
             continue;
@@ -531,7 +537,7 @@ if ($au_post && isset($_POST['save_automatik'])) {
     // Boerse kostet Strom zeitweise weniger als nichts.
     $au_gr = isset($_POST['ladeempf_grenze']) ? trim((string) $_POST['ladeempf_grenze']) : '';
     $au_gr = str_replace(',', '.', $au_gr);
-    if ($au_gr === '' || !preg_match('/^-?[0-9]+(\.[0-9]+)?$/', $au_gr)) {
+    if ($au_gr === '' || !preg_match('/^-?[0-9]+(\.[0-9]+)?\z/', $au_gr)) {
         $au_fehler[] = sprintf(au_t('EINST.FEHLER_ZAHL'), au_t('EINST.L_LADEEMPF_GRENZE'));
         au_bean('ladeempf_grenze');     // X-2
     } else {
@@ -584,7 +590,7 @@ if ($au_post && isset($_POST['save_automatik'])) {
             $au_acfg[$au_feld] = '';
             continue;
         }
-        if (!preg_match('/^-?[0-9]{1,3}(\.[0-9]{1,8})?$/', $au_wert)
+        if (!preg_match('/^-?[0-9]{1,3}(\.[0-9]{1,8})?\z/', $au_wert)
             || (float) $au_wert < $au_gr2[0] || (float) $au_wert > $au_gr2[1]) {
             $au_fehler[] = sprintf(au_t('EINST.FEHLER_BEREICH'),
                 au_t('EINST.L_' . strtoupper($au_feld)), $au_gr2[0], $au_gr2[1]);
@@ -966,6 +972,12 @@ if ($au_post && isset($_POST['au_zurueck'])) {
 }
 
 
+if ($au_post && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($au_sb_ok, $au_sb_satz) = schaubild_absenden($au_sb, $_POST);
+    if ($au_sb_ok) { $au_meldungen[] = au_e($au_sb_satz); } else { $au_stoerungen[] = au_e($au_sb_satz); }
+    $au_tab = 'tab-schaubild';
+}
+
 /* ---------------- U1: nach jedem POST umleiten ----------------
  * Regeln/04 (Klasse 4): jeder POST-Handler endet mit 303, das Ergebnis reist
  * als Einmalmeldung. Bis 0.9.21 renderten alle 11 Zweige direkt (HTTP 200,
@@ -1011,7 +1023,7 @@ $au_logzeilen = array_reverse(au_log_ende($au_p['log'], 400));
 $au_ladungen = au_ladungen_lesen(200);
 
 /* Welcher Tag wird im Verlauf gezeigt? */
-$au_vtag = isset($_GET['tag']) && preg_match('/^[0-9]{8}$/', (string) $_GET['tag'])
+$au_vtag = isset($_GET['tag']) && preg_match('/^[0-9]{8}\z/', (string) $_GET['tag'])
     ? (string) $_GET['tag'] : date('Ymd');
 
 $au_rahmen = class_exists('LBWeb', false);
@@ -1081,7 +1093,14 @@ if ($au_rahmen) {
 .sm-pre { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.85em;
     overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn {
     flex: 0 0 auto; min-width: 250px; text-align: center; display: inline-flex;
     align-items: center; justify-content: center; line-height: 1.25;
@@ -1269,6 +1288,7 @@ if ($au_rahmen) {
      JavaScript vollstaendig leer. Nur die Reiterleiste war zu sehen. -->
 <div class="sm-tabs">
 	<a class="sm-tab<?= $au_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings" href="index.php?form=settings"><?= au_e(au_t('REITER.EINSTELLUNGEN')) ?></a>
+	<a class="sm-tab<?= $au_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild" href="index.php?form=schaubild"><?= au_e(au_t('SCHAUBILD.REITER')) ?></a>
 	<a class="sm-tab<?= $au_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt" href="index.php?form=mqtt">MQTT</a>
 	<a class="sm-tab<?= $au_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone" href="index.php?form=loxone"><?= au_e(au_t('REITER.LOXONE')) ?></a>
 	<a class="sm-tab<?= $au_tab === 'tab-ladungen' ? ' sm-active' : '' ?>" data-ziel="tab-ladungen" href="index.php?form=ladungen"><?= au_e(au_t('REITER.LADUNGEN')) ?></a>
@@ -1823,6 +1843,12 @@ if ($au_sich_warn) { ?>
     <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="au_zurueck" value="1"><?= au_t('EINST.K_ZURUECK') ?></button>
   </form>
 </div>
+</div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-seite<?= $au_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= au_e(au_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($au_sb, '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild"><input data-role="none" type="hidden" name="formtoken" value="' . au_e($au_ftoken) . '">') ?>
 </div>
 
 <!-- ================= Reiter: MQTT ================= -->
@@ -2678,6 +2704,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
 	zeige(<?= json_encode($au_tab) ?>);
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($au_rahmen) {
     LBWeb::lbfooter();

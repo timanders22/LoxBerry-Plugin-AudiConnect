@@ -285,6 +285,8 @@ function au_pruefungen($oberflaeche = array())
     foreach (au_haus_pruefzeilen($cfg) as $au_hz) {
         $zeilen[] = au_pruefzeile((int) $au_hz[1], au_e($au_hz[0]), au_e($au_hz[2]));
     }
+    list($au_sb_ok, $au_sb_satz) = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    $zeilen[] = au_pruefzeile($au_sb_ok ? 1 : 0, au_t('SCHAUBILD.PRUEFUNG'), au_e($au_sb_satz));
     list($au_sfs, $au_sft) = au_sammel_lage($cfg);
     $zeilen[] = au_pruefzeile($au_sfs, au_t('EINST.F_HAUS_FAHRZEUG'), au_e($au_sft));
     if (!empty($cfg['abfahrt_ein'])) {
@@ -394,7 +396,7 @@ function au_pruef_endpunkt()
     $p = au_paths();
     $cfg = au_config();
     $token = is_string($cfg['aktionstoken']) ? $cfg['aktionstoken'] : '';
-    $port = (isset($_SERVER['SERVER_PORT']) && preg_match('/^[0-9]{1,5}$/', (string) $_SERVER['SERVER_PORT']))
+    $port = (isset($_SERVER['SERVER_PORT']) && preg_match('/^[0-9]{1,5}\z/', (string) $_SERVER['SERVER_PORT']))
         ? (int) $_SERVER['SERVER_PORT'] : 80;
     $url = 'http://127.0.0.1:' . $port . '/plugins/' . rawurlencode($p['plugin'])
          . '/index.php?token=' . rawurlencode($token) . '&aktion=fahrzeuge';
@@ -632,7 +634,7 @@ function au_test_aktion($aktion)
     }
 
     $nr = isset($_POST['test_fahrzeug']) ? (string) $_POST['test_fahrzeug'] : '1';
-    if (!preg_match('/^[0-9]{1,2}$/', $nr)) {
+    if (!preg_match('/^[0-9]{1,2}\z/', $nr)) {
         return array(0, au_t('TEST.M_FAHRZEUG_UNGUELTIG'));
     }
 
@@ -648,25 +650,25 @@ function au_test_aktion($aktion)
 
     if ($eig['zusatz'] === 'temp') {
         $temp = isset($_POST['test_temp']) ? str_replace(',', '.', (string) $_POST['test_temp']) : '';
-        if (!preg_match('/^[0-9]{1,2}(\.[05])?$/', $temp)) {
+        if (!preg_match('/^[0-9]{1,2}(\.[05])?\z/', $temp)) {
             return array(0, au_t('TEST.M_TEMP_UNGUELTIG'));
         }
         $befehl['temp'] = $temp;
     } elseif ($eig['zusatz'] === 'prozent') {
         $pz = isset($_POST['test_prozent']) ? (string) $_POST['test_prozent'] : '';
-        if (!preg_match('/^[0-9]{1,3}$/', $pz)) {
+        if (!preg_match('/^[0-9]{1,3}\z/', $pz)) {
             return array(0, au_t('TEST.M_PROZENT_UNGUELTIG'));
         }
         $befehl['prozent'] = (int) $pz;
     } elseif ($eig['zusatz'] === 'ampere') {
         $a = isset($_POST['test_ampere']) ? (string) $_POST['test_ampere'] : '';
-        if (!preg_match('/^[0-9]{1,2}$/', $a)) {
+        if (!preg_match('/^[0-9]{1,2}\z/', $a)) {
             return array(0, au_t('TEST.M_AMPERE_UNGUELTIG'));
         }
         $befehl['ampere'] = (int) $a;
     } elseif ($eig['zusatz'] === 'dauer') {
         $d = isset($_POST['test_dauer']) ? (string) $_POST['test_dauer'] : '';
-        if ($d !== '' && !preg_match('/^[0-9]{1,2}$/', $d)) {
+        if ($d !== '' && !preg_match('/^[0-9]{1,2}\z/', $d)) {
             return array(0, au_t('TEST.M_DAUER_UNGUELTIG'));
         }
         if ($d !== '') {
