@@ -4890,6 +4890,8 @@ def dienst(einmal: bool = False) -> int:
             merker_schreiben(merker)
             zustand_schreiben(haus_bereiche=list(_haus_bereiche().HB_BEREICHE),   # 0.9.52
                               ok=ok, fehler=fehler, fehler_code=code, zyklus=zyklus,
+                              **({"konto_leer_ts": int(time.time())} if code == CODE_KEIN_FAHRZEUG
+                                 else {"konto_leer_ts": 0} if code == CODE_ANMELDUNG else {}),
                               fehler_folge=fehler_folge, pid=os.getpid(),
                               intervall=cfg["intervall"],
                               anzahl_fahrzeuge=len(stand["fahrzeuge"]),
