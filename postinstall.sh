@@ -92,6 +92,10 @@ MARKE="$BASE/data/plugins/$PFOLDER.upgrade_laeuft"
 # postupgrade.sh sieht es ohne Marke: dann ist schon eingespielt.
 UPGRADE=0
 [ -f "$MARKE" ] && UPGRADE=1
+# Ist der erste Lauf gescheitert (Python, venv, pip), ist auch der zweite aus postupgrade.sh eine Aktualisierung.
+KENNUNG="$(basename "${1:-ohne-tempordner}")|${4:-ohne-fassung}"
+UPDATE="$PDATA/.postinstall_update"
+[ "$(cat "$UPDATE" 2>/dev/null)" = "$KENNUNG" ] && UPGRADE=1
 
 # Die Marke faellt ueber einen trap, nicht erst am Dateiende.
 #
@@ -120,6 +124,7 @@ mkdir -p "$PDATA" "$PLOG" "$PCONFIG" "$PDATA/befehle" "$PDATA/antworten" || {
     exit 1
 }
 chmod 755 "$PDATA" "$PLOG" "$PCONFIG" 2>/dev/null
+[ "$UPGRADE" = 1 ] && printf '%s' "$KENNUNG" 2>/dev/null > "$UPDATE"
 # Die Rechte gleich hier setzen, nicht erst am Ende. Zwischen dem Anlegen
 # und dem chown am Dateiende liegen sieben Abbruchstellen, und eine davon
 # sagt ausdruecklich "Das Plugin bleibt installiert". Nach so einem
@@ -204,6 +209,11 @@ if [ "$UPGRADE" = 1 ]; then
 fi
 chmod 600 "$PCONFIG/zugang.json"
 chmod 600 "$PCONFIG/audi.json"
+# Eine Zweitschrift aus lauter leeren Werten hielte der Healthcheck fuer verlorene Zugangsdaten.
+ZWZ="$BASE/config/plugins/$PFOLDER.backup.zugang.json"
+if [ -f "$ZWZ" ] && tr -d ' \t\r\n' < "$ZWZ" | grep -Eq '^\{("[a-z_]+":"",?)+\}$'; then
+    rm -f "$ZWZ"
+fi
 
 # ---------- endpunkt_ein beim Update (Gruppe 41, 0.9.30, Bauvorschrift G3) ----------
 # Neue Anlagen nehmen das MQTT-Gateway V2 und die Befehlsbruecke; dort ist der HTTP-Endpunkt ab Werk
@@ -516,4 +526,5 @@ else
     echo "<INFO> Einstellungen, einmal im Browser anmelden und danach den Dienst starten."
     echo "<INFO> E-Mail und Passwort allein nimmt Audi nicht mehr an."
 fi
+rm -f "$UPDATE"
 exit 0

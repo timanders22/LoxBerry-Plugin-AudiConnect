@@ -250,6 +250,7 @@ DATEI_PIN = PDATA / "pin_sperre.json"       # C1: Fehlschlaege der S-PIN (0600)
 DATEI_ANMELDESPERRE = PDATA / "anmeldesperre.json"   # C10 (0600)
 DATEI_LEBEN = PDATA / "lebenszeichen"       # C12: liest der Waechter in dienst.sh
 DATEI_SOLL = PDATA / "soll_laufen"          # legt dienst.sh an; der Waechter braucht ihn
+DATEI_GESCHEITERT = PDATA / "start_gescheitert"     # wie in dienst.sh: der Start ist gescheitert
 ORDNER_BEFEHLE = PDATA / "befehle"
 ORDNER_ANTWORTEN = PDATA / "antworten"
 ORDNER_VERLAUF = PDATA / "verlauf"
@@ -693,6 +694,11 @@ def zugang() -> dict:
 # darauf beantwortet also NICHT die Frage, ob Nachrichten ankommen koennen.
 # Massgeblich ist Gatewayautostart.
 # ---------------------------------------------------------------------------
+def au_autostart(w):
+    return w is None or str(w).strip().lower() in ("", "1", "true", "yes", "on", "enabled", "enable", "check",
+                                                   "checked", "select", "selected")
+
+
 def mqtt_zustand() -> dict:
     gen = json_lesen(LBHOME / "config" / "system" / "general.json")
     m = gen.get("Mqtt") or gen.get("mqtt") or {}
@@ -704,7 +710,7 @@ def mqtt_zustand() -> dict:
         udp = 0
     return {
         "gefunden": bool(m),
-        "autostart": 1 if str(autostart) in ("1", "true", "True") else 0,
+        "autostart": 1 if m and au_autostart(autostart) else 0,
         "udpport": udp,
         "broker": str(m.get("Brokerhost", m.get("brokerhost", ""))),
         "brokerport": str(m.get("Brokerport", m.get("brokerport", ""))),
@@ -4687,7 +4693,7 @@ def anmeldesperre_aufheben() -> None:
         pass
 
 
-def sollmerker_zuruecknehmen(grund: str) -> None:
+def sollmerker_zuruecknehmen(grund: str, gescheitert: bool = True) -> None:
     """Den Sollmerker von bin/dienst.sh entfernen - NEU IN 0.9.15.
 
     Fuer die Abbrueche VOR der Abrufschleife, die ein Neustart nicht behebt:
@@ -4700,6 +4706,11 @@ def sollmerker_zuruecknehmen(grund: str) -> None:
     was dort nicht ankommt: den Aufruf von Hand, und einen Dienst, dessen
     Anmeldung zwischen Pruefung und Lesen verschwindet.
     """
+    if gescheitert and DATEI_SOLL.exists():
+        try:
+            DATEI_GESCHEITERT.write_text("%d\n" % time.time(), encoding="ascii")
+        except OSError as err:
+            _LOG.warning("%s liess sich nicht schreiben: %s", DATEI_GESCHEITERT, err)
     try:
         DATEI_SOLL.unlink()
     except FileNotFoundError:
@@ -4729,7 +4740,7 @@ def dienst(einmal: bool = False) -> int:
     anmeldung = au_anmeldung.kennung(PDATA)
     if not anmeldung:
         anmeldung_fehlt_melden()
-        sollmerker_zuruecknehmen("keine Anmeldung bei myAudi")
+        sollmerker_zuruecknehmen("keine Anmeldung bei myAudi", False)
         return 1
     if anmeldesperre_lesen() not in ("", anmeldung):
         anmeldesperre_aufheben()
@@ -4808,7 +4819,7 @@ def dienst(einmal: bool = False) -> int:
             jetzt_angemeldet = au_anmeldung.kennung(PDATA)
             if not jetzt_angemeldet:
                 anmeldung_fehlt_melden()
-                sollmerker_zuruecknehmen("keine Anmeldung bei myAudi")
+                sollmerker_zuruecknehmen("keine Anmeldung bei myAudi", False)
                 return 1
             # C10: Anmeldesperre. Eine neue Anmeldung hebt sie auf.
             sperre = anmeldesperre_lesen()
@@ -5084,7 +5095,7 @@ def selbsttest() -> int:
             fehler += 1
             zeilen.append(f"[FEHL] Die S-PIN hat {len(z['spin'])} Zeichen - erwartet werden "
                           f"genau vier Ziffern")
-    elif c.get("gefahr_ein"):
+    elif c.get("steuerung_ein") and c.get("gefahr_ein"):
         fehler += 1
         zeilen.append("[FEHL] Eingreifende Befehle sind zugelassen, aber es ist keine S-PIN "
                       "hinterlegt - Ver- und Entriegeln wird der Connector abweisen")

@@ -139,6 +139,8 @@ PLOG="$LBHOMEDIR/log/plugins/$PNAME"
 PCONFIG="$LBHOMEDIR/config/plugins/$PNAME"
 PID="$PDATA/dienst.pid"
 SOLL="$PDATA/soll_laufen"
+# Merker des gescheiterten Starts (Unixzeit) fuer Healthcheck und Reiter Test.
+GESCHEITERT="$PDATA/start_gescheitert"
 # Die Marke "Aktualisierung laeuft". preupgrade.sh legt sie als Erstes an,
 # postinstall.sh entfernt sie unmittelbar vor dem Dienststart. Sie liegt
 # NEBEN dem Datenordner, weil purge_installation den Ordner selbst loescht
@@ -325,6 +327,11 @@ anmeldung_da() {
     "$PY" "${SKRIPT%/*}/au_anmeldung.py" da --daten "$PDATA" >/dev/null 2>&1
 }
 
+start_gescheitert() {
+    mkdir -p "$PDATA" 2>/dev/null
+    { date +%s > "$GESCHEITERT"; } 2>/dev/null
+}
+
 starten() {
     # C5 (Durchgang 29.09.2026): zwei gleichzeitige Starts - Knopf und
     # Waechter in derselben Sekunde - ergaben bis 0.9.21 zwei Dienste
@@ -344,6 +351,7 @@ starten() {
         # Die PID-Datei wird hier NICHT nachgetragen - das taete ein Schreiben
         # in einem Zweig, der nichts startet; 'status' und der Waechter finden
         # die Waise ueber dieselbe Suche.
+        rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
         echo "laeuft bereits (PID $P)"
         return 0
     fi
@@ -351,12 +359,12 @@ starten() {
     # soll sich am Willen des Anwenders nichts aendern. postinstall.sh startet
     # den Dienst am Ende selbst und entfernt die Marke vorher.
     if upgrade_laeuft; then
-        echo "Es laeuft gerade eine Aktualisierung dieses Plugins."
-        echo "Der Dienst wird nach der Installation gestartet."
+        echo "Eine Aktualisierung dieses Plugins laeuft - jetzt wird nichts gestartet. Lief der Dienst vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
         return 0
     fi
     if [ ! -x "$PY" ]; then
         rm -f "$SOLL"
+        start_gescheitert
         echo "FEHLER: virtuelle Python-Umgebung fehlt ($PY). Plugin neu installieren."
         return 1
     fi
@@ -372,6 +380,7 @@ starten() {
     # dass wirklich gestartet wird (siehe ordner_anlegen weiter oben).
     ordner_anlegen
     touch "$SOLL"
+    rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
     # Die Ausgabe des Dienstes geht in die Startdatei, NICHT in das Protokoll:
     # dort schreibt allein der Handler des Programms. Beim Start gekappt, damit
     # sie nur die Ausgabe EINES Laufes sammelt und nicht unbegrenzt waechst.
@@ -403,6 +412,7 @@ starten() {
     # Sollmerker fort, und die letzten Zeilen gehoeren in die Meldung
     # (Regeln/03), nicht nur ein Verweis auf zwei Dateien.
     rm -f "$PID" "$SOLL"
+    start_gescheitert
     echo "FEHLER: Der Dienst hat sich gleich nach dem Start wieder beendet."
     echo "        Der Waechter startet ihn nicht erneut."
     if [ -s "$LOGDATEI" ]; then
@@ -417,11 +427,11 @@ starten() {
 }
 
 anhalten() {
-    rm -f "$SOLL"
+    rm -f "$SOLL" "$GESCHEITERT"
     # I2 (Durchgang 29.09.2026): wer den Dienst anhaelt, will ihn auch nach
     # dem naechsten Upgrade nicht laufen sehen. Der Startmerker bleibt seit
     # 0.9.22 liegen, bis ein Upgrade ganz gelungen ist (preupgrade.sh).
-    rm -f "$LBHOMEDIR/config/plugins/$PNAME.lief_vorher"
+    [ -n "${UPGD_LAEUFT:-}" ] || rm -f "$PDATA.upgrade_anfang/merker/"* "$PDATA.upgrade_daten/daten/soll_laufen" "$PCONFIG.lief_vorher"
     # ALLE eigenen Dienste, nicht nur den aus der PID-Datei - NEU IN 0.9.20.
     # Sonst bleibt eine Waise stehen, und der naechste Start teilt sich mit
     # ihr das myAudi-Konto (Fall g_waise_stop: 1 Prozess blieb uebrig).
@@ -471,7 +481,12 @@ anhalten() {
 case "$1" in
     start)   starten ;;
     stop)    anhalten ;;
-    restart) anhalten; sleep 1; starten ;;
+    restart)
+        if upgrade_laeuft; then
+            echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
+            exit 0
+        fi
+        anhalten; sleep 1; starten ;;
     status)
         if P=$(dienst_pid); then
             echo "laeuft $P"

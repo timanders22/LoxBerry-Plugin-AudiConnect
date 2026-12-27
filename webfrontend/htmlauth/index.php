@@ -51,6 +51,8 @@ if ($au_p['home'] !== '' && is_file($au_p['home'] . '/libs/phplib/loxberry_syste
     require_once $au_p['home'] . '/libs/phplib/loxberry_web.php';
 }
 
+au_zugang_heilen();
+
 /* ==================================================================
  * DIE REITERLISTE STEHT GENAU EINMAL
  *
@@ -385,7 +387,7 @@ if ($au_post && isset($_POST['speichern'])) {
      * Hinweise - der Haken wird gespeichert, und die Seite sagt, was fehlt. */
     $au_zg_vorher = au_zugang();
     $au_spin_neu = isset($_POST['spin']) ? trim((string) $_POST['spin']) : '';
-    if ($au_cfg['gefahr_ein'] && $au_spin_neu === '' && $au_zg_vorher['spin_laenge'] === 0) {
+    if ($au_cfg['steuerung_ein'] && $au_cfg['gefahr_ein'] && $au_spin_neu === '' && $au_zg_vorher['spin_laenge'] === 0) {
         $au_hinweise[] = au_e(au_t('EINST.WARN_GEFAHR_OHNE_SPIN'));
     }
     if ($au_cfg['nur_miniserver'] && !au_miniserver_adressen()) {
@@ -767,8 +769,7 @@ if ($au_post && isset($_POST['zugang_loeschen'])) {
      * loeschender Knopf traegt einen Haken und sagt, was NICHT geschieht. */
     if (empty($_POST['zugang_loeschen_ja'])) {
         $au_stoerungen[] = au_e(au_t('EINST.ZUGANG_LOESCHEN_HAKEN'));
-    } elseif (au_datei_schreiben($au_p['zugang'], json_encode(array(
-            'email' => '', 'passwort' => '', 'spin' => '')), 0600)) {
+    } elseif (au_zugang_loeschen()) {
         $au_bleibt = au_anmeldung_loeschen();
         if ($au_bleibt) {
             $au_stoerungen[] = au_e(sprintf(au_t('EINST.ZUGANG_MARKEN_BLEIBEN'), implode(', ', $au_bleibt)));
