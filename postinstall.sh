@@ -270,9 +270,8 @@ if [ "$UPGRADE" = 1 ] && [ -d "$RETTUNG" ]; then
     ERWARTET=0
     ANGEKOMMEN=0
     # ladung_mitschrift.json: offene Ladekosten-Mitschrift (Nachtrag 29.10.2026), wie in preupgrade.sh.
-    # pin_sperre.json, anmeldesperre.json, ansage_sperre.json: Nachtrag 3 (29.10.2026), wie in preupgrade.sh.
-    for f in merker.json token.json anmeldung.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json \
-             ansage_sperre.json; do
+    # pin_sperre.json, anmeldesperre.json: Nachtrag 3 (29.10.2026), wie in preupgrade.sh.
+    for f in merker.json token.json anmeldung.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json; do
         if [ -f "$RETTUNG/$f" ]; then
             ERWARTET=1
             if [ -s "$PDATA/$f" ]; then

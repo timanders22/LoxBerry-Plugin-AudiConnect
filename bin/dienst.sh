@@ -391,7 +391,8 @@ starten() {
     # Ein Lebenszeichen aus einem frueheren Lauf gilt nicht fuer diesen (C12).
     rm -f "$PDATA/lebenszeichen"
     nohup "$PY" "$SKRIPT" >> "$STARTLOG" 2>&1 8<&- &
-    echo $! > "$PID"
+    KIND=$!
+    echo "$KIND" > "$PID"
     # Drei Sekunden hinsehen, nicht eine - BERICHTIGT IN 0.9.15.
     #
     # Bis 0.9.14 stand hier ein einzelnes "sleep 1". Im Sandkasten am Geraet
@@ -408,7 +409,15 @@ starten() {
         echo "gestartet (PID $(cat "$PID"))"
         return 0
     fi
-    # Stirbt er gleich nach dem Start, hilft ein Neustart je Minute nicht:
+    # 75: voruebergehende Stoerung (Netz, Audi) - der Sollmerker bleibt, der Waechter versucht es wieder.
+    RC=0
+    kill -0 "$KIND" 2>/dev/null || { wait "$KIND" 2>/dev/null; RC=$?; }
+    if [ "$RC" -eq 75 ]; then
+        rm -f "$PID"
+        echo "FEHLER: Audi ist gerade nicht erreichbar oder gestoert. Der Waechter versucht den Start jede Minute erneut."
+        return 1
+    fi
+    # Stirbt er sonst gleich nach dem Start, hilft ein Neustart je Minute nicht:
     # Sollmerker fort, und die letzten Zeilen gehoeren in die Meldung
     # (Regeln/03), nicht nur ein Verweis auf zwei Dateien.
     rm -f "$PID" "$SOLL"
@@ -480,7 +489,10 @@ anhalten() {
 
 case "$1" in
     start)   starten ;;
-    stop)    anhalten ;;
+    stop)
+        anhalten; rc=$?
+        [ "$rc" != 0 ] || [ -n "${UPGD_LAEUFT:-}" ] || [ ! -d "$PDATA" ] || touch "$PDATA/ansage_halt" 2>/dev/null     # die Lage der Meldungen faellt still zurueck
+        exit "$rc" ;;
     restart)
         if upgrade_laeuft; then
             echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
@@ -537,7 +549,8 @@ case "$1" in
                 printf '%s\n' "$ausgabe" >> "$STARTLOG"
             else
                 printf '%s\n' "$ausgabe" >> "$STARTLOG"
-                echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: Neustart gescheitert - Sollmerker entfernt, Einzelheiten in $STARTLOG." >> "$LOGDATEI"
+                [ -f "$SOLL" ] && was="naechster Versuch in einer Minute" || was="Sollmerker entfernt"
+                echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: Neustart gescheitert - $was, Einzelheiten in $STARTLOG." >> "$LOGDATEI"
             fi
         elif [ -f "$SOLL" ] && ! upgrade_laeuft && lebenszeichen_veraltet; then
             # C12: der Prozess lebt, schreibt aber nichts mehr.

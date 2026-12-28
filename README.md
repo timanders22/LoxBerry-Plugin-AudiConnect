@@ -1,6 +1,6 @@
 # LoxBerry-Plugin: Audi Connect
 
-Version 0.9.58 · LoxBerry ab 3.0 · PHP 7.4 und 8.4
+Version 0.9.59 · LoxBerry ab 3.0 · PHP 7.4 und 8.4
 
 Bindet **Audi-Fahrzeuge** über das myAudi-Konto an Loxone an: Ladezustand,
 Tankfüllstand, Reichweite (elektrisch und Verbrenner getrennt), Kilometerstand,
@@ -22,6 +22,22 @@ Plugin beide Antriebe getrennt.
 > es — und zwar gegen den **Quelltext der festgenagelten Bibliotheksfassung**.
 > Der zweite Vorbehalt steht weiter unten. Schreibende Befehle sind ab Werk
 > gesperrt, eingreifende noch einmal gesondert.
+
+## Neu in 0.9.59
+
+- **Dieselbe Störung nur einmal gemeldet:** Eine anhaltende Störung bei Audi steht nach einem Neustart des LoxBerry, einem Neustart des Dienstes oder einem Update nicht noch einmal im Benachrichtigungsbereich, auch wenn die Uhr des LoxBerry nach dem Start noch nachgeht. Eine neue Meldung gibt es erst, wenn dazwischen ein Abruf gelungen ist.
+- **Zweite Störung nicht mehr verschluckt:** Zwischen zwei Meldungen über gescheiterte Abrufe liegen mindestens sechs Stunden. Begann in dieser Zeit eine neue Störung, wurde sie bisher nie gemeldet. Jetzt kommt die Meldung nach Ablauf der sechs Stunden, wenn die Störung dann noch andauert.
+- **Zugangsdaten gelöscht ist keine Störung:** Wer Zugangsdaten und Anmeldung bewusst löscht oder sich noch nie angemeldet hat, bekommt keine Fehlermeldung „Anmeldung bei myAudi fehlt“ mehr. Oberfläche, Protokoll und Healthcheck sagen es weiterhin. Gemeldet wird es bei bestehenden Anlagen, in denen noch E-Mail und Passwort stehen, und bei einer beschädigten Datei.
+- **Vorübergehende Störung beim Start:** Ist Audi oder das Internet beim Start des Dienstes nicht erreichbar, kam bisher bei jedem neuen Versuch eine Meldung. Jetzt kommt eine einzige, und erst, wenn drei Versuche gescheitert sind und seit zehn Minuten keiner gelang. Der Dienst versucht es auch dann jede Minute weiter, wenn er sofort nach dem Start scheitert.
+- **Ansagen und SignalBot:** Steht dieselbe Meldung mehrfach in der Warteliste, geht sie nur einmal hinaus. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen. Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus. Wer die Ansage ausschaltet, während eine Meldung noch auf das Ende der Sperre wartet, bekommt sie über SignalBot, sofern das eingeschaltet ist.
+- **„Kabel vergessen“ nach dem Wiedereinschalten:** War die Warnung einige Zeit abgeschaltet und das Auto inzwischen unterwegs, blieb nach dem Einschalten die erste Warnung aus. Jetzt beginnt die Standzeit mit dem Einschalten neu.
+- **„Kabel vergessen“ bei voller oder schreibgeschützter Speicherkarte:** Auch dann kommt die Warnung nur einmal und nicht jede Stunde.
+- **Anmeldesperre auch bei voller oder schreibgeschützter Speicherkarte:** Nach fünf abgewiesenen Anmeldungen fragt der Dienst nicht mehr bei Audi nach, bis Sie sich neu anmelden. Ließ sich der Datenordner nicht beschreiben, versuchte er es bisher weiter; das kann zu einer Kontosperre führen.
+- **Ein Neustart verschluckt keine Meldung mehr und wiederholt keine:** Startete der Dienst während einer Störung neu, etwa nach einem Update oder einem Stromausfall, blieb eine Meldung aus, die noch bevorstand oder auf das Ende der Sperre wartete. Jetzt kommt sie, und was schon gemeldet war, kommt nicht noch einmal. Das gilt für ausbleibende Daten, offene oder unverriegelte Fahrzeuge, eingeschaltetes Licht und das Ende einer Ladung. Wer den Dienst selbst anhält, setzt die Meldungen zurück.
+- **Meldungen an SignalBot, wenn der MQTT-Broker gerade nicht erreichbar ist:** Bisher ging eine solche Meldung verloren. Jetzt kommt sie nach, sobald der Broker wieder da ist und die Störung noch besteht. Das gilt auch für „Kabel vergessen“. Ist der LoxBerry so ausgelastet, dass eine Ansage oder Meldung nicht rechtzeitig fertig wird, holt das Plugin sie ebenfalls nach.
+- **Sperren bei beschädigter Merkdatei:** Ist die Datei der Anmeldesperre oder der S-PIN-Sperre leer oder nicht lesbar, gilt die Sperre. Bisher war sie damit aufgehoben. Die Anmeldesperre endet wie immer mit einer neuen Anmeldung, die S-PIN-Sperre nach einer Stunde.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+- **LoxBerry-Benachrichtigung geht nicht mehr verloren:** Nimmt der Webserver des LoxBerry sie gerade nicht an, etwa kurz nach einem Stromausfall, versucht es das Plugin später erneut.
 
 ## Neu in 0.9.58
 

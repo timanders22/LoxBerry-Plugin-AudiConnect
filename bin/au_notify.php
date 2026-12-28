@@ -95,11 +95,17 @@ if (!function_exists('notify_ext')) {
     exit(1);
 }
 
-notify_ext(array(
+require_once $home . '/webfrontend/html/plugins/' . $paket . '/meldung.php';
+echo "ABLEGEN\n";     // bricht der Dienst danach ab, gilt sie als abgelegt
+flush();
+if (!meld_glocke(array(
     'PACKAGE'  => $paket,
     'NAME'     => 'Audi Connect',
     'MESSAGE'  => $text,
     'SEVERITY' => $schwere,
-));
+))) {
+    fwrite(STDERR, "Der Webserver des LoxBerry hat die Benachrichtigung nicht angenommen.\n");
+    exit(1);
+}
 
 exit(0);

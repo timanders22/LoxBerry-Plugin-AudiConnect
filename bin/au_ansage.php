@@ -104,6 +104,25 @@ if (is_array($au_d) && isset($au_d['frage']) && $au_d['frage'] === 'regeln_heute
         . ';NACHT=' . (ansage_nachtruhe($au_rg, time()) ? 1 : 0) . "\n";
     exit(0);
 }
+/* Die Frage des Dienstes, ob eine Ansage ueberhaupt jemand hoeren kann: Antwort EINE Zeile HOERBAR;AN=0|1, Rueckgabe 0. */
+if (is_array($au_d) && isset($au_d['frage']) && $au_d['frage'] === 'hoerbar') {
+    $au_kf = au_config(false);
+    echo 'HOERBAR;AN=' . (ansage_hoerbar(au_tts_von($au_kf), au_ansage_regeln($au_kf), au_ansage_k()) ? 1 : 0) . "\n";
+    exit(0);
+}
+/* "seit": der erste Versuch eines Auftrags. Blieb die Antwort aus, kommt er noch einmal; ging er schon hinaus oder wartet er im Modul,
+ * bleibt es dabei (Kennung SCHON). */
+$au_seit = is_array($au_d) && isset($au_d['seit']) && is_int($au_d['seit']) ? $au_d['seit'] : 0;
+/* Die Frage des Dienstes nach au_meld_nachholen(): nachholen 2 = die Stoerung wird gerade gelegt, 1 = sie haelt an, 0 = vorbei.
+ * Antwort EINE Zeile NACHHOLEN;WEG=<a, m, ma oder leer>;OFFEN=0|1 (1: eine Sperre haelt sie zurueck), Rueckgabe 0. */
+if (is_array($au_d) && isset($au_d['nachholen'], $au_d['anlass'], $au_d['nr']) && is_int($au_d['nachholen']) && is_int($au_d['nr'])
+    && is_string($au_d['anlass']) && (isset(au_ansage_anlaesse()[$au_d['anlass']]) || array_key_exists($au_d['anlass'], au_meld_anlaesse()))) {
+    $au_ns = $au_d['anlass'] . '|' . $au_d['nr'];
+    $au_nw = au_meld_nachholen($au_ns, $au_d['nachholen'], $au_seit > 0 ? $au_seit : time());
+    $au_no = json_decode((string) @file_get_contents(meld_ort(au_paths()['datadir'] . '/meldung_stand.json')), true);
+    echo 'NACHHOLEN;WEG=' . $au_nw . ';OFFEN=' . (isset($au_no['o'][$au_ns]) ? 1 : 0) . "\n";
+    exit(0);
+}
 /* 0.9.52 (Entscheidung des Hausherrn 24.11.2026, F1 "Abloesen"): eine Meldung an SignalBot ueber das gemeinsame Modul -
  * der Dienst gibt Anlass, Fahrzeugnummer und Text; Haken, Sperre (60 min je Anlass und Fahrzeug), Bremse und Versand
  * stehen im Modul. Antwort EINE Zeile MELDUNG;REGEL=<r>;LAGE=<l>, Rueckgabe 0 (2 bei einem unbrauchbaren Auftrag). */
@@ -113,6 +132,10 @@ if (is_array($au_d) && isset($au_d['meldung']) && is_string($au_d['meldung'])) {
     if (!array_key_exists($au_ma, au_meld_anlaesse()) || trim($au_d['meldung']) === '' || strlen($au_d['meldung']) > 2000) {
         echo "MELDUNG;REGEL=AUFRUF;LAGE=-\n";
         exit(2);
+    }
+    if (strpos(meld_seither($au_ma . '|' . $au_mn, $au_seit, au_paths()['datadir']), 'm') !== false) {
+        echo "MELDUNG;REGEL=SCHON;LAGE=-\n";
+        exit(0);
     }
     $au_mr = au_meld_senden(array(array('schluessel' => $au_ma . '|' . $au_mn, 'anlass' => $au_ma, 'text' => $au_d['meldung'])), au_config(false));
     $au_ml = (is_array($au_mr) && is_array($au_mr['q']) && isset($au_mr['q']['lage'])) ? (string) $au_mr['q']['lage'] : '-';
@@ -159,7 +182,11 @@ if ((string) $au_ausgabe['mode'] === 'aus') {
     echo "ANSAGE;STAND=-1;ART=aus;KENNUNG=AUS;HTTP=0;ZEICHEN=0\n";
     exit(3);
 }
+if (strpos(meld_seither(($au_d['anlass'] === 'kabel_vergessen' ? 'kabel' : $au_d['anlass']) . '|' . $au_d['nr'], $au_seit, au_paths()['datadir']), 'a') !== false) {
+    echo "ANSAGE;STAND=1;ART=gelegt;KENNUNG=SCHON;HTTP=0;ZEICHEN=0\n";
+    exit(0);
+}
 au_ansage_token_pflegen($au_kf);
-au_ansage_legen(array(array('schluessel' => $au_d['anlass'] . '|' . $au_d['nr'], 'text' => $au_text)));
+au_ansage_legen(array(array('schluessel' => ($au_d['anlass'] === 'kabel_vergessen' ? 'kabel' : $au_d['anlass']) . '|' . $au_d['nr'], 'text' => $au_text)));
 echo 'ANSAGE;STAND=1;ART=gelegt;KENNUNG=GELEGT;HTTP=0;ZEICHEN=' . strlen((string) $au_text) . "\n";
 exit(0);

@@ -398,9 +398,7 @@ chmod 600 "$BASE/config/plugins/$PFOLDER.backup.audi.json" 2>/dev/null || true
 #   anmeldesperre.json  die Anmeldesperre nach abgewiesenen Anmeldungen (C10) - ohne sie meldete
 #                   sich der Dienst nach dem Update mit denselben falschen Zugangsdaten wieder an,
 #                   bis Audi das Konto sperrt
-#   ansage_sperre.json  die Wiederholsperre der Ansagen und Signal-Nachrichten (einmal je Stunde
-#                   und Anlass) - sie soll einen Neustart ueberstehen, ein Update ist einer
-#                   (alle drei: Nachtrag 3, 29.10.2026, Bestandsaufnahme aller Laufzeitdateien)
+#                   (beide: Nachtrag 3, 29.10.2026, Bestandsaufnahme aller Laufzeitdateien)
 # Nicht gerettet werden loxone.json, zustand.json, cache.json und
 # bibliothek_cache.json: die entstehen beim naechsten Abruf ohnehin neu.
 # Ebenso bewusst nicht: lebenszeichen, dienst.pid, .verlauf_ts_* (Laufzeit des alten
@@ -419,11 +417,9 @@ fi
 if [ -d "$PDATA" ] && { [ -f "$PDATA/merker.json" ] || [ -f "$PDATA/token.json" ] \
                         || [ -f "$PDATA/anmeldung.json" ] \
                         || [ -d "$PDATA/verlauf" ] || [ -f "$PDATA/ladung_mitschrift.json" ] \
-                        || [ -f "$PDATA/pin_sperre.json" ] || [ -f "$PDATA/anmeldesperre.json" ] \
-                        || [ -f "$PDATA/ansage_sperre.json" ]; }; then
+                        || [ -f "$PDATA/pin_sperre.json" ] || [ -f "$PDATA/anmeldesperre.json" ]; }; then
     if mkdir -p "$RETTUNG"; then
-        for f in merker.json token.json anmeldung.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json \
-                 ansage_sperre.json; do
+        for f in merker.json token.json anmeldung.json ladung_mitschrift.json pin_sperre.json anmeldesperre.json; do
             if [ -f "$PDATA/$f" ]; then
                 if zs_hinlegen "$PDATA/$f" "$RETTUNG/$f"; then
                     echo "<OK> $f gerettet."
